@@ -86,3 +86,18 @@ This follows the style of Kloeser et al. 2020. MPCC (contouring control) is the 
 3. **Tire parameters are a modelling choice.** B = 10 and C = 1.25 put the peak slip near 0.3 rad. The F1TENTH Gym cornering stiffness (4.718 /rad) has no saturation.
 4. **Benchmark scope.** The benchmark uses the same kinematic model and margin as the NMPC. It is a lower bound for that model, not for the plant.
 5. **Metrics.** Metrics other than `lap_time` (which is the flying lap) are computed over both laps, including the standing start.
+
+## First results (Nov 26, synthetic track, rain on, `mu_scale = 0.75`)
+
+Flying lap times [s]. The god's-eye OCP gives 10.56 s. Figures and CSV are in `docs/figures/`.
+
+| terminal | level | 3 m | 8 m | full |
+|---|---|---|---|---|
+| stop | oracle / map / onboard / prob | 15.3 / 15.4 / 18.2 / 16.6 | 12.6 / 12.3 / 12.9 / 12.8 | 11.9 |
+| profile | oracle / map / onboard / prob | 11.9 / 12.1 / 12.2 / 12.0 | 11.9 / 12.0 / 11.9 / 12.0 | 11.9 |
+| none | oracle / map / onboard / prob | 11.9 / 12.1 / 12.0 / 12.0 | 11.9 / 12.0 / 12.0 / 12.0 | 11.9 |
+
+- **Stop-within-sight is very costly in fog.** At 3 m visibility it adds 3.4–6.3 s, which confirms the GSI's point. It also produced a few track exits at 3 m and 8 m. The speed-profile terminal set removes almost all of that cost.
+- **The information levels barely differ yet (≤ 0.3 s).** The scenario isn't discriminating. With a 25% friction margin, missing the rain (μ = 0.6) never pushes the commanded acceleration past the true limit (max 0.95). Next steps:
+  - make the rain harsher or move it onto a fast corner;
+  - shrink the margin by fixing the model mismatch.
