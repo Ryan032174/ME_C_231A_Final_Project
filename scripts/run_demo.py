@@ -17,6 +17,7 @@ from racing_mpc.info import FrictionBelief  # noqa: E402
 from racing_mpc.nmpc import NMPCConfig  # noqa: E402
 from racing_mpc.nmpc_dyn import DynNMPCConfig  # noqa: E402
 from racing_mpc.plant import Plant  # noqa: E402
+from racing_mpc.runio import save_run  # noqa: E402
 from racing_mpc.plots import plot_run  # noqa: E402
 from racing_mpc.sim import SimConfig, run  # noqa: E402
 from racing_mpc.track import load_f1tenth_csv, synthetic_track  # noqa: E402
@@ -57,6 +58,8 @@ def main():
     print(json.dumps(m, indent=2))
     plot_run(res, track, fric, bench, title=f"{a.model} model / {a.level} / terminal {a.terminal} / visibility {vis_txt}{' / rain' if a.rain else ''}",
              path=os.path.join(a.out, f"run_{tag}.png"), alpha_peak=Plant().peak_slip())
+    save_run(os.path.join(a.out, f"run_{tag}.npz"), res, track, fric, a.vis, ncfg.ds,
+             title=f"{track.name} / {a.model} / {a.level} / terminal {a.terminal} / visibility {vis_txt}")
     with open(os.path.join(a.out, f"run_{tag}.json"), "w") as fh:
         json.dump(m, fh, indent=2)
 

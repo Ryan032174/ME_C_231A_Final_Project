@@ -18,7 +18,10 @@ python scripts/run_demo.py --model kin --scenario baseline --rain             # 
 python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4                     # 36 runs -> results/sweep_*.png/.csv
 python scripts/run_lmpc.py --laps 8                                           # LMPC learning curve (dry)
 python scripts/run_lmpc.py --laps 8 --rain-lap 5 [--filter]                   # LMPC when rain arrives
+python scripts/replay.py results/run_<...>.npz --lap 2                        # animate a saved run (MP4/GIF)
 ```
+
+Working on the repo as a team: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Defaults: `--model dyn` and `--scenario braking_rain`. A two-lap run takes about 30–60 s, and solves average 25–80 ms depending on the machine.
 
@@ -36,7 +39,31 @@ Defaults: `--model dyn` and `--scenario braking_rain`. A two-lap run takes about
 | `racing_mpc/sim.py` | Closed loop: Frenet projection, belief, terminal set, solve, plant step. Also computes the metrics. |
 | `racing_mpc/benchmark.py` | God's-eye full-lap minimum-time OCPs, kinematic and dynamic, with time as a state so the rain front is exact. |
 | `racing_mpc/plots.py` | Single-run and sweep figures. |
-| `scripts/` | `run_demo.py` (one configuration), `run_sweep.py` (grid, parallel), `run_lmpc.py` (LMPC learning runs). |
+| `racing_mpc/runio.py` | Saves a run (log, predicted plans, track, friction) to `results/run_*.npz` for replay. |
+| `scripts/` | `run_demo.py` (one configuration), `run_sweep.py` (grid, parallel), `run_lmpc.py` (LMPC learning runs), `replay.py` (animation of a saved run). |
+
+## Replay visualizer
+
+`run_demo.py` and `run_lmpc.py` save `results/run_*.npz`. `scripts/replay.py` animates one, at 20 fps = real time.
+
+**Map panel:**
+- the track surface coloured by friction at that instant (rain visibly spreads);
+- the car and a 2 s trail;
+- the MPC's predicted path;
+- the visibility frontier.
+
+**Side panels**, each with a time cursor:
+- speed with the terminal speed cap;
+- true μ and the μ the MPC uses;
+- slip angle over the tire peak.
+
+**Options:**
+- `--lap 2`: the flying lap only.
+- `--follow`: the camera follows the car (useful on the real tracks).
+- `--frame 412`: one still PNG, for debugging a specific moment.
+- `--out x.gif`: GIF instead of MP4.
+
+MP4 output needs `ffmpeg`. On Windows: `winget install ffmpeg`. Without it, use `--out run.gif`.
 
 ## Why the plant isn't F1TENTH Gym
 

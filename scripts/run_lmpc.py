@@ -17,6 +17,7 @@ from racing_mpc.benchmark import min_time_lap_dyn  # noqa: E402
 from racing_mpc.friction import FrictionField, default_field  # noqa: E402
 from racing_mpc.info import FrictionBelief  # noqa: E402
 from racing_mpc.nmpc_dyn import DynNMPCConfig  # noqa: E402
+from racing_mpc.runio import save_run  # noqa: E402
 from racing_mpc.plots import plot_lmpc  # noqa: E402
 from racing_mpc.sim import SimConfig, run  # noqa: E402
 from racing_mpc.track import synthetic_track  # noqa: E402
@@ -59,6 +60,7 @@ def main():
     with open(os.path.join(a.out, f"{tag}.json"), "w") as fh:
         json.dump(out, fh, indent=2, default=float)
     print(json.dumps(out, indent=2, default=float))
+    save_run(os.path.join(a.out, f"{tag}.npz"), res, track, fric, a.vis, cfg.ds, title=f"LMPC / {tag}")
     plot_lmpc(res, bench["lap_time"], cfg.seed_laps, a.rain_lap, os.path.join(a.out, f"{tag}.png"), bench_wet)
 
 
