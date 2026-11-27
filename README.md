@@ -109,25 +109,27 @@ Flying lap times [s]. The god's-eye OCP gives 10.56 s. Figures and CSV are in `d
 
 `--model dyn` runs at 95% of the believed friction with no slip past the tire peak. Dry, it reaches 9.30 s against a 9.21 s benchmark.
 
-Flying lap times [s] with the rain on. The god's-eye OCP gives 9.47 s. DNF means the car spun, left the track and never finished.
+Flying lap times [s] with the rain on, rerun Nov 26 night. This run includes the DNF stop, interpolated lap times, the corrected slack ranking, and prob σ growing 0.1/m with a 0.4 cap. The god's-eye OCP gives 9.47 s. "(n×)" counts control steps with the car's edge outside the track. DNF means the car left the track or stalled for 1 s. Figure: `docs/figures/sweep_dyn_braking_rain_rain_lap_time.png`.
 
 | terminal | level | 3 m | 8 m | full |
 |---|---|---|---|---|
 | profile | oracle | 9.55 | 9.55 | 9.55 |
-| profile | map | 10.20 (21 exit steps) | DNF | 9.55 |
-| profile | onboard | 9.70 | 9.55 | 9.55 |
-| profile | prob | 10.20 (15 exit steps) | DNF | 9.65 |
-| none | oracle / map / onboard / prob | 9.60 / 10.25 / 9.75 / 10.25 | 9.60 / 9.70 / 9.60 / DNF | 9.60 / 9.60 / 9.60 / 9.75 |
-| stop | oracle / map / onboard / prob | 14.25 / 13.65 / 16.10 / 15.10 | 10.10 / 10.10 / 10.55 / 10.30 | 9.60 / 9.60 / 9.60 / 9.75 |
+| profile | map (wrong prior) | 9.97 (13×) | 9.63 | 9.55 |
+| profile | onboard | 10.34 | 9.59 | 9.55 |
+| profile | prob | 9.96 | 9.65 | 9.81 |
+| none | oracle / map / onboard / prob | 9.59 / 10.51 (22×) / DNF stalled / 9.93 | 9.59 / 9.73 / 9.58 / 9.71 | 9.59 / 9.59 / 9.59 / 9.76 |
+| stop | oracle / map / onboard / prob | 14.24 / 13.67 / 16.11 / 16.35 | 10.12 / 10.08 / 10.58 / 10.70 | 9.59 / 9.59 / 9.59 / 9.76 |
 
 **What this says so far**
 
-- **Visibility × information level.** In fog, a wrong prior (map, and prob, whose mean is the map) is the worst case: about 0.65 s slower, with track exits or a DNF, because the car brakes at dry-road rates into the rain. The oracle is within 1% of the god's-eye lap.
-- **Onboard-only does well.** It is close to the oracle (9.70 s), because its terminal set brakes at the friction floor μ_min = 0.4. Pessimistic braking recovers most of the value of information.
-- **Stop-within-sight costs the most.** It adds up to 6.6 s at 3 m, which is the GSI's point. In exchange it never left the track (except prob at 8 m).
-- **Chance-constrained (prob).** It pays about 0.1 s even with full visibility, but its tightening (z σ with σ ≤ 0.2) is far too small to cover a 50% friction drop the prior misses.
-- **8 m worse than 3 m for map/prob.** Both visibilities are shorter than the ~10 m braking distance from 10 m/s at μ = 0.5, so both overshoot, and the outcome after a spin is chaotic. Treat these as "crash", not as a trend.
-- **Timing resolution.** Lap times in this sweep are quantized to the 0.05 s control period, because it ran before line-crossing interpolation was added.
+- **Information matters only when visibility is short.** With full visibility every level is within 0.3 s of the oracle. At 3 m:
+  - the oracle is within 1% of the god's-eye lap;
+  - a wrong prior (map) is about 0.4 s slower *and* leaves the track;
+  - with no terminal set, the wrong prior is 0.95 s slower with 22 exit steps.
+- **The terminal set is what makes poor information safe.** Onboard-only with no terminal set crashes (DNF). With the speed-profile set, which brakes at the floor μ_min = 0.4 beyond sight, it finishes cleanly but is the slowest finisher (10.34 s), because it pays for its pessimism on every corner.
+- **Calibrated uncertainty gets the map's speed without its exits.** prob matches map's lap time (9.96 s vs 9.97 s) with zero exits. The tightening only works if σ grows fast enough beyond the frontier: at 0.02/m it barely changes anything; at 0.1/m it recovers about half of the gap to the oracle. See `docs/figures/prob_sigma_rate.png` and `sweep_dyn_braking_rain_rain_sigrate.csv`.
+  - The price: about 0.25 s with full visibility, from the 3% within-sight tightening (z·σ_seen).
+- **Stop-within-sight is safe but very slow:** up to +6.9 s at 3 m, which is the GSI's point. It is never needed with full visibility.
 
 **LMPC** (`scripts/run_lmpc.py`; spatial local LMPC: convex hull of stored states at s_N on previous laps, Q = recorded time over the next 30 m)
 
@@ -141,6 +143,5 @@ Flying lap times [s] with the rain on. The god's-eye OCP gives 9.47 s. DNF means
    - drop vy, r and δ from the terminal hull;
    - enlarge the hull with more offsets;
    - use time-varying weights.
-2. **Crash handling.** Add an explicit "off track for > 1 s → DNF" stop so crashed runs don't hang to `t_max`.
-3. **Prob level.** Use a prior with variance that actually covers unmodelled rain (σ_max ≈ 0.3), or a rain-probability mixture.
-4. **Real track.** Clone `f1tenth_racetracks` and run on a real track (e.g. `--track path/to/Spielberg_centerline.csv`).
+2. **Prob level.** A rain-probability mixture prior instead of a Gaussian around the dry map. Repeat runs with random rain placement to report violation rates (chance constraints only promise 1 − ε).
+3. **Real track.** Clone `f1tenth_racetracks` and run on a real track (e.g. `--track path/to/Spielberg_centerline.csv`).

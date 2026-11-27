@@ -33,8 +33,8 @@ class FrictionBelief:
     mu_floor: float = 0.4
     oracle_period: float = 1.0   # [s]
     sigma_seen: float = 0.02
-    sigma_rate: float = 0.02     # sigma growth per metre beyond the frontier
-    sigma_max: float = 0.20
+    sigma_rate: float = 0.10     # sigma growth per metre beyond the frontier (0.02 was too slow: see README)
+    sigma_max: float = 0.40
     z: float = 1.645             # eps = 5 %
 
     def __post_init__(self):

@@ -32,13 +32,14 @@ def make_cfg(model, terminal, mu_scale):
 
 
 def one(args):
-    level, terminal, vis, rain, mu_scale, model, scenario = args
+    level, terminal, vis, rain, mu_scale, model, scenario, sigma_max, sigma_rate = args
     track = synthetic_track()
     fric = default_field(track.L, rain=rain, scenario=scenario)
     ncfg = make_cfg(model, terminal, mu_scale)
-    res = run(track, fric, FrictionBelief(level, d_vis=vis), SimConfig(nmpc=ncfg, v0=3.0))
+    res = run(track, fric, FrictionBelief(level, d_vis=vis, sigma_max=sigma_max, sigma_rate=sigma_rate), SimConfig(nmpc=ncfg, v0=3.0))
     m = dict(res["metrics"], level=level, terminal=terminal, d_vis=vis, rain=rain, mu_scale=ncfg.mu_scale,
-             model=model, scenario=scenario, finished=res["finished"],
+             model=model, scenario=scenario, sigma_max=sigma_max, sigma_rate=sigma_rate, finished=res["finished"],
+             dnf_reason=res["dnf_reason"] or "",
              t_fly=res["lap_start_times"][-1] if len(res["lap_start_times"]) >= 2 else np.nan)
     print(f"{level:8s} {terminal:8s} vis={vis:<6g} lap={m['lap_time']:.2f} exits={m['n_track_exit']} "
           f"fails={m['n_solver_fail']}", flush=True)
@@ -54,12 +55,17 @@ def main():
     ap.add_argument("--model", default="dyn", choices=["kin", "dyn"])
     ap.add_argument("--mu-scale", type=float, default=None, help="default 0.75 (kin) / 0.95 (dyn)")
     ap.add_argument("--scenario", default="braking_rain", choices=["baseline", "braking_rain"])
+    ap.add_argument("--sigma-max", nargs="+", type=float, default=[0.4],
+                    help="prob level: cap on sigma beyond the frontier (several values = extra sweep axis)")
+    ap.add_argument("--sigma-rate", nargs="+", type=float, default=[0.10],
+                    help="prob level: sigma growth per metre beyond the frontier")
+    ap.add_argument("--tag", default="")
     ap.add_argument("--jobs", type=int, default=os.cpu_count())
     ap.add_argument("--out", default="results")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
-    grid = list(itertools.product(a.levels, a.terminals, a.vis, [a.rain], [a.mu_scale], [a.model], [a.scenario]))
+    grid = list(itertools.product(a.levels, a.terminals, a.vis, [a.rain], [a.mu_scale], [a.model], [a.scenario], a.sigma_max, a.sigma_rate))
     with Pool(a.jobs) as pool:
         rows = pool.map(one, grid)
     df = pd.DataFrame(rows)
@@ -71,7 +77,7 @@ def main():
     bench = bfun(track, default_field(track.L, rain=a.rain, scenario=a.scenario),
                  make_cfg(a.model, "profile", a.mu_scale), t_start=t_fly)
     df["bench_lap_time"] = bench["lap_time"]
-    tag = f"{a.model}_{a.scenario}{'_rain' if a.rain else ''}"
+    tag = f"{a.model}_{a.scenario}{'_rain' if a.rain else ''}{a.tag}"
     df.to_csv(os.path.join(a.out, f"sweep_{tag}.csv"), index=False)
     for metric, lab, b in (("lap_time", "flying lap time [s]", bench["lap_time"]),
                            ("frac_past_peak", "fraction of steps with slip past the tire peak", None),

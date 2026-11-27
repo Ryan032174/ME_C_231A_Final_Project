@@ -19,6 +19,10 @@ class SimConfig:
     dt: float = 0.05            # control period [s]
     n_laps: float = 2.0         # lap 1 is a standing start; lap 2 is the flying lap
     t_max: float = 60.0
+    # DNF (crash) stop: car centre beyond the track edge by dnf_offtrack metres for dnf_time seconds,
+    # or speed below 0.3 m/s for dnf_time seconds after the start
+    dnf_offtrack: float = 0.3
+    dnf_time: float = 1.0
     v0: float = 2.0
     lookahead: float = 40.0     # terminal backward-pass window [m]
     lookahead_ds: float = 0.25
@@ -100,6 +104,7 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
     n_fail = 0
     last_plan, t_plan = None, 0.0
     last_mpc = None
+    t_bad, dnf_reason = 0.0, None
 
     while s_total < cfg.n_laps * track.L and t < cfg.t_max:
         s, ey = track.to_frenet(x[0], x[1], s_prev)
@@ -120,6 +125,13 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         # course angle (velocity direction), consistent with the kinematic MPC model under sideslip
         beta = np.arctan2(x[4], max(x[3], 0.1))
         epsi = float(np.clip(wrap_angle(x[2] + beta - track.heading(s)), -1.1, 1.1))
+        w_side = track.width_left(s) if ey > 0 else track.width_right(s)
+        off = abs(ey) > w_side + cfg.dnf_offtrack
+        stalled = t > 2.0 and np.hypot(x[3], x[4]) < 0.3
+        t_bad = t_bad + cfg.dt if (off or stalled) else 0.0
+        if t_bad >= cfg.dnf_time:
+            dnf_reason = "off track" if off else "stalled"
+            break
         v = float(np.hypot(x[3], x[4]))
         mu_felt = float(fric.mu(s, t))
 
@@ -207,9 +219,9 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
 
     log = {k: np.asarray(v) for k, v in log.items()}
     lap_start_times = np.concatenate([[0.0], np.cumsum(lap_times)])[:len(lap_times)]
-    return dict(log=log, pred=pred, lap_times=lap_times, lap_start_times=lap_start_times,
+    return dict(log=log, pred=pred, lap_times=lap_times, lap_start_times=lap_start_times, dnf_reason=dnf_reason,
                 metrics=metrics(log, track, lap_times, n_fail, c, plant.peak_slip()),
-                finished=s_total >= cfg.n_laps * track.L)
+                finished=(dnf_reason is None) and s_total >= cfg.n_laps * track.L)
 
 
 def metrics(log, track, lap_times, n_fail, c, alpha_peak):
