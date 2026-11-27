@@ -67,3 +67,16 @@ def test_belief_levels_agree_inside_visibility_and_order_beyond():
     assert mus["map"][1] > mus["oracle"][1]                    # static map misses the rain
     assert mus["prob"][1] < mus["map"][1]                      # chance constraint tightens
     assert FrictionBelief("onboard", d_vis=4.0).brake_mu(s, s_car, t, f, 1.0)[1] == 0.4
+
+
+def test_patches_are_moved_out_of_the_rain_zone():
+    from racing_mpc.friction import Patch, RainFront, _clear_of_rain
+    L = 300.0
+    rain = RainFront(t_start=3.0, s_start=80.0, speed=8.0, length=35.0, factor=0.5)
+    clash, clear = Patch(90.0, 114.0, 0.55, "wet"), Patch(200.0, 224.0, 0.75, "dirt")
+    out = _clear_of_rain([clash, clear], rain, L)
+    assert (out[1].s0, out[1].s1) == (clear.s0, clear.s1)          # untouched when not overlapping
+    s = np.linspace(0.0, L, 3001)
+    from racing_mpc.friction import FrictionField
+    f = FrictionField(L=L, mu_dry=1.0, patches=out, rain=rain)
+    assert f.mu(s, 60.0).min() > 0.49                               # never rain on top of a wet patch

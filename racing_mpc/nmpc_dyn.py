@@ -70,7 +70,7 @@ class DynNMPCConfig:
     v_max: float = 10.0
     alpha_frac: float = 0.8   # slip limit as a fraction of the peak slip angle
     r_a: float = 1e-4
-    r_ddelta: float = 1e-3
+    r_ddelta: float = 0.01    # steering-rate penalty; 1e-3 let the car flick into slides at 10 m/s on IMS and Zandvoort
     w_track: float = 1e3
     w_term: float = 1e2
     w_slip: float = 1e4       # slip and track slacks must dominate the safe-set slack

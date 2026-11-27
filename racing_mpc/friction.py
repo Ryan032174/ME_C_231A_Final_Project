@@ -112,4 +112,31 @@ def default_field(L: float, rain: bool = True, scenario: str = "braking_rain", t
         s0, s_apex = biggest_braking_zone(track)
         start, length = s0 - 6.0, (s_apex - s0) + 8.0
         rf = RainFront(t_start=3.0, s_start=start % L, speed=8.0, length=length, factor=0.5)
+        patches = _clear_of_rain(patches, rf, L)
     return FrictionField(L=L, mu_dry=1.0, patches=patches, rain=rf)
+
+
+def _overlap(a0, a1, b0, b1, L, gap=2.0):
+    """Do the circular intervals [a0, a1] and [b0, b1] (arc length, period L) come within gap metres?"""
+    for shift in (-L, 0.0, L):
+        if a0 < b1 + shift + gap and b0 + shift < a1 + gap:
+            return True
+    return False
+
+
+def _clear_of_rain(patches, rf, L):
+    """Move a terrain patch that overlaps the rain zone (rain on a wet patch would multiply to
+    0.5 x 0.55 = 0.28, a much harsher scenario than intended). Patches that do not overlap stay put,
+    so tracks where the rain lands elsewhere (e.g. Oschersleben) keep their original scenario."""
+    r0, r1 = rf.s_start, rf.s_start + rf.length
+    out = []
+    for p in patches:
+        w = p.s1 - p.s0
+        s0 = p.s0
+        for _ in range(8):
+            clash = _overlap(s0, s0 + w, r0, r1, L) or any(_overlap(s0, s0 + w, q.s0, q.s1, L) for q in out)
+            if not clash:
+                break
+            s0 = (s0 + 0.125 * L) % L
+        out.append(Patch(s0, s0 + w, p.factor, p.label))
+    return out
