@@ -1,0 +1,60 @@
+"""LMPC learning run: seed laps with the speed-profile NMPC, then LMPC laps.
+
+Example:
+    python scripts/run_lmpc.py --laps 8            # dry: lap times should fall toward the benchmark
+    python scripts/run_lmpc.py --laps 8 --rain-lap 5   # rain arrives on lap 5: stored laps no longer safe
+"""
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+import numpy as np  # noqa: E402
+
+from racing_mpc.benchmark import min_time_lap_dyn  # noqa: E402
+from racing_mpc.friction import FrictionField, default_field  # noqa: E402
+from racing_mpc.info import FrictionBelief  # noqa: E402
+from racing_mpc.nmpc_dyn import DynNMPCConfig  # noqa: E402
+from racing_mpc.plots import plot_lmpc  # noqa: E402
+from racing_mpc.sim import SimConfig, run  # noqa: E402
+from racing_mpc.track import synthetic_track  # noqa: E402
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--laps", type=int, default=8)
+    ap.add_argument("--level", default="oracle", choices=["oracle", "map", "onboard", "prob"])
+    ap.add_argument("--vis", type=float, default=1e9)
+    ap.add_argument("--rain-lap", type=int, default=0, help="lap index (1-based) when rain starts; 0 = dry")
+    ap.add_argument("--out", default="results")
+    a = ap.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+
+    track = synthetic_track()
+    fric: FrictionField = default_field(track.L, rain=False)
+    if a.rain_lap:
+        wet = default_field(track.L, rain=True, scenario="braking_rain")
+        fric.rain = wet.rain
+        fric.rain.t_start = 1e9  # set once the rain lap begins (below)
+    cfg = DynNMPCConfig(terminal="lmpc")
+    scfg = SimConfig(nmpc=cfg, n_laps=a.laps, t_max=40.0 * a.laps, v0=3.0, verbose=True)
+
+    def on_lap(k, t):  # k laps completed at time t
+        if a.rain_lap and k + 1 == a.rain_lap:
+            fric.rain.t_start = t - 3.0  # rain fully developed as the lap starts
+            print(f"--- rain on from lap {a.rain_lap} (t = {t:.2f} s)")
+
+    res = run(track, fric, FrictionBelief(a.level, d_vis=a.vis), scfg, on_lap=on_lap)
+    bench = min_time_lap_dyn(track, default_field(track.L, rain=False), cfg)
+    out = dict(lap_times=res["lap_times"], bench_dry=bench["lap_time"], metrics=res["metrics"])
+    tag = f"lmpc_{a.level}_laps{a.laps}{f'_rain{a.rain_lap}' if a.rain_lap else ''}"
+    with open(os.path.join(a.out, f"{tag}.json"), "w") as fh:
+        json.dump(out, fh, indent=2, default=float)
+    print(json.dumps(out, indent=2, default=float))
+    plot_lmpc(res, bench["lap_time"], cfg.seed_laps, a.rain_lap, os.path.join(a.out, f"{tag}.png"))
+
+
+if __name__ == "__main__":
+    main()

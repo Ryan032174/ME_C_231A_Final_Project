@@ -37,7 +37,7 @@ def _shade_patches(ax, fric, track, t=None):
         ax.axvspan(a, b, color="#d9d9d9", alpha=0.6, lw=0)
 
 
-def plot_run(res, track, fric, bench=None, title="", path="run.png"):
+def plot_run(res, track, fric, bench=None, title="", path="run.png", alpha_peak=None):
     log = res["log"]
     lap = res["lap_start_times"]
     i0 = np.searchsorted(log["t"], lap[-1]) if len(lap) >= 2 else 0  # flying lap only
@@ -50,15 +50,18 @@ def plot_run(res, track, fric, bench=None, title="", path="run.png"):
     ax = fig.add_subplot(gs[:, 0])
     (lx, ly), (rx, ry) = track.edges()
     ax.plot(lx, ly, color=TEXT2, lw=1); ax.plot(rx, ry, color=TEXT2, lw=1)
-    lowmask = fric.mu_static(track.s) < fric.mu_dry - 0.02
-    ax.scatter(track.x[lowmask], track.y[lowmask], s=30, color="#d9d9d9", zorder=0, lw=0, label="static low-μ terrain (rain not shown)")
+    t_fly = lap[-1] if len(lap) >= 2 else 0.0
+    lowmask = fric.mu(track.s, t_fly) < fric.mu_dry - 0.02
+    ax.scatter(track.x[lowmask], track.y[lowmask], s=30, color="#d9d9d9", zorder=0, lw=0,
+               label="low-μ surface at lap start (terrain + rain)")
     sc = ax.scatter(log["X"][sl], log["Y"][sl], c=log["v"][sl], cmap=SPEED_CMAP, s=6, zorder=3)
-    fig.colorbar(sc, ax=ax, shrink=0.6, label="speed [m/s]")
-    ax.set_aspect("equal"); ax.grid(False); ax.set_title(title or "Flying lap", loc="left")
-    ax.legend(loc="upper left", bbox_to_anchor=(0, -0.02), fontsize=8)
+    fig.colorbar(sc, ax=ax, orientation="horizontal", shrink=0.7, pad=0.08, label="speed [m/s]")
+    ax.set_aspect("equal"); ax.grid(False)
+    fig.suptitle(title or "Flying lap", x=0.06, ha="left", fontsize=11)
+    ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), fontsize=8)
 
     ax1 = fig.add_subplot(gs[0, 1])
-    _shade_patches(ax1, fric, track)
+    _shade_patches(ax1, fric, track, t_fly)
     ax1.plot(s_lap, log["v"][sl], color=SERIES[0], label="closed loop")
     if bench is not None:
         ax1.plot(bench["s"], bench["v"], color=SERIES[1], lw=1.5, label="god's-eye OCP")
@@ -66,17 +69,19 @@ def plot_run(res, track, fric, bench=None, title="", path="run.png"):
     ax1.set_ylabel("speed [m/s]"); ax1.set_ylim(0, 11); ax1.legend(loc="lower left", ncol=3, fontsize=8)
 
     ax2 = fig.add_subplot(gs[1, 1], sharex=ax1)
-    _shade_patches(ax2, fric, track)
+    _shade_patches(ax2, fric, track, t_fly)
     ax2.plot(s_lap, log["mu_true"][sl], color=SERIES[0], label="true μ under car")
     ax2.plot(s_lap, log["mu_stage0"][sl], color=SERIES[1], lw=1.5, label="μ used at stage 0")
     ax2.set_ylabel("friction μ"); ax2.set_ylim(0, 1.1); ax2.legend(loc="lower left", ncol=2, fontsize=8)
 
     ax3 = fig.add_subplot(gs[2, 1], sharex=ax1)
-    _shade_patches(ax3, fric, track)
-    ax3.plot(s_lap, np.maximum(log["util_f"][sl], log["util_r"][sl]), color=SERIES[0], label="max axle utilisation")
+    _shade_patches(ax3, fric, track, t_fly)
+    ap = alpha_peak or 0.3
+    ax3.plot(s_lap, np.abs(log["alpha_f"][sl]) / ap, color=SERIES[0], label="front")
+    ax3.plot(s_lap, np.abs(log["alpha_r"][sl]) / ap, color=SERIES[1], lw=1.5, label="rear")
     ax3.axhline(1.0, color=TEXT2, lw=1, ls="--")
-    ax3.set_ylabel("‖F‖₂ / μF_z"); ax3.set_xlabel("arc length s [m]"); ax3.set_ylim(0, 1.1)
-    ax3.legend(loc="lower left", fontsize=8)
+    ax3.set_ylabel("|slip angle| / peak"); ax3.set_xlabel("arc length s [m]"); ax3.set_ylim(0, 1.5)
+    ax3.legend(loc="upper left", ncol=2, fontsize=8)
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     return path
@@ -97,6 +102,26 @@ def plot_sweep(df, path="sweep.png", metric="lap_time", ylabel="flying lap time 
         ax.set_title(f"terminal = {term}", loc="left"); ax.set_xlabel("visibility")
     axes[0].set_ylabel(ylabel)
     axes[-1].legend(loc="best", fontsize=8)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return path
+
+
+def plot_lmpc(res, bench, seed_laps, rain_lap, path):
+    """Lap time per lap (learning curve) and safe-set slack over time."""
+    lt = np.asarray(res["lap_times"])
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 3.4))
+    laps = np.arange(1, len(lt) + 1)
+    a1.plot(laps, lt, marker="o", ms=6, color=SERIES[0], label="closed-loop lap time")
+    a1.axhline(bench, color=TEXT2, ls="--", lw=1, label="god's-eye OCP (dry)")
+    a1.axvspan(0.5, seed_laps + 0.5, color="#ececec", lw=0, label="seed laps (speed-profile NMPC)")
+    if rain_lap:
+        a1.axvline(rain_lap - 0.5, color=SERIES[7], lw=1.5, label="rain starts")
+    a1.set_xlabel("lap"); a1.set_ylabel("lap time [s]"); a1.legend(fontsize=8)
+    log = res["log"]
+    a2.plot(log["t"], log["slack_ss"], color=SERIES[0], lw=1.2)
+    a2.set_xlabel("time [s]"); a2.set_ylabel("safe-set slack ‖σ‖∞")
+    a2.set_title("terminal state outside the stored safe set", loc="left", fontsize=9)
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     return path

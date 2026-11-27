@@ -8,6 +8,7 @@ import numpy as np
 from .friction import FrictionField
 from .info import FrictionBelief
 from .nmpc import NMPCConfig, SpatialNMPC
+from .nmpc_dyn import DynNMPCConfig, SpatialDynNMPC
 from .plant import Plant, VehicleParams
 from .track import Track
 from .velocity_profile import terminal_speed
@@ -22,7 +23,7 @@ class SimConfig:
     lookahead: float = 40.0     # terminal backward-pass window [m]
     lookahead_ds: float = 0.25
     verbose: bool = False
-    nmpc: NMPCConfig = field(default_factory=NMPCConfig)
+    nmpc: NMPCConfig | DynNMPCConfig = field(default_factory=NMPCConfig)
 
 
 def wrap_angle(a):
@@ -30,12 +31,41 @@ def wrap_angle(a):
 
 
 def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfig | None = None,
-        vp: VehicleParams | None = None):
+        vp: VehicleParams | None = None, on_lap=None):
+    """on_lap(k, t) is called when lap k (1-based count of completed laps) ends at time t."""
     cfg = cfg or SimConfig()
     c = cfg.nmpc
     vp = vp or VehicleParams()
     plant = Plant(vp)
-    mpc = SpatialNMPC(c)
+    dyn = isinstance(c, DynNMPCConfig)
+    lmpc = dyn and c.terminal == "lmpc"
+    if lmpc:
+        from dataclasses import replace
+        seed = SpatialDynNMPC(replace(c, terminal="profile"), vp)
+        learner = SpatialDynNMPC(c, vp)
+    else:
+        seed = learner = SpatialDynNMPC(c, vp) if dyn else SpatialNMPC(c)
+    hist_s, hist_t, hist_x = [], [], []
+
+    def safe_set(sN_total):
+        """Stored states at s_N on previous laps (local sampled safe set) and their time-to-go."""
+        hs = np.maximum.accumulate(np.asarray(hist_s))
+        ht, hx = np.asarray(hist_t), np.asarray(hist_x)
+        Z, Q = [], []
+        for off in c.ss_offsets:
+            for m in range(1, c.ss_laps + 1):
+                sig = sN_total + off - m * track.L
+                while sig < hs[0]:          # not enough laps yet: reuse the most recent valid lap
+                    sig += track.L
+                Z.append([np.interp(sig, hs, hx[:, i]) for i in range(hx.shape[1])])
+                Q.append(np.interp(sig + c.ss_horizon, hs, ht) - np.interp(sig, hs, ht))
+        return np.array(Z).T, np.array(Q)
+    k_steer = 20.0  # plant steering servo gain (plant.py): delta_dot = k (delta_cmd - delta)
+
+    def to_plant(u_mpc, delta_now):
+        if not dyn:
+            return np.asarray(u_mpc, float)
+        return np.array([u_mpc[0], delta_now + u_mpc[1] / k_steer])
 
     X0, Y0 = track.position(0.0)
     x = np.array([X0, Y0, track.heading(0.0), cfg.v0, 0.0, 0.0, 0.0])
@@ -45,19 +75,26 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
     s_last_solve = None
     log = {k: [] for k in ("t", "s", "ey", "epsi", "v", "X", "Y", "a", "delta", "mu_true", "mu_stage0",
                            "vN_max", "util_f", "util_r", "beta", "ok", "t_solve", "slack_fric",
-                           "slack_track", "slack_term", "a_y_cmd")}
+                           "slack_track", "slack_term", "slack_ss", "a_y_cmd", "alpha_f", "alpha_r", "lmpc")}
     pred = []
     n_fail = 0
     last_plan, t_plan = None, 0.0
+    last_mpc = None
 
     while s_total < cfg.n_laps * track.L and t < cfg.t_max:
         s, ey = track.to_frenet(x[0], x[1], s_prev)
         ds_move = (s - s_prev + track.L / 2) % track.L - track.L / 2
+        s_before = s_total
         s_total += ds_move
         s_prev = s
         if s_total >= track.L * (len(lap_times) + 1):
-            lap_times.append(t - t_lap_start)
-            t_lap_start = t
+            # interpolate the line crossing inside the last control period
+            frac = (track.L * (len(lap_times) + 1) - s_before) / max(s_total - s_before, 1e-9)
+            t_cross = t - cfg.dt + frac * cfg.dt
+            lap_times.append(t_cross - t_lap_start)
+            t_lap_start = t_cross
+            if on_lap is not None:
+                on_lap(len(lap_times), t)
             if s_total >= cfg.n_laps * track.L:
                 break
         # course angle (velocity direction), consistent with the kinematic MPC model under sideslip
@@ -72,13 +109,16 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         mu_stage = belief.stage_mu(mids, s, t, fric, mu_felt)
         wl, wr = track.width_left(nodes), track.width_right(nodes)
 
+        use_lmpc = lmpc and len(lap_times) >= c.seed_laps
+        mpc = learner if use_lmpc else seed
+        term = mpc.cfg.terminal
         vmax2 = np.full(c.N + 1, (2 * c.v_max) ** 2)  # inactive (avoid duplicating the v bound)
-        if c.terminal == "profile":
+        if term == "profile":
             look = nodes[-1] + np.arange(0.0, cfg.lookahead, cfg.lookahead_ds)
             mu_b = belief.brake_mu(look, s, t, fric, mu_felt) * c.mu_scale
             vN = terminal_speed(track.kappa(look), mu_b, cfg.lookahead_ds, c.v_max)
             vmax2[-1] = vN ** 2
-        elif c.terminal == "stop":
+        elif term == "stop":
             F = s + belief.d_vis
             mu_b = float(np.min(belief.brake_mu(nodes, s, t, fric, mu_felt))) * c.mu_scale
             vmax2 = np.minimum(vmax2, 2 * mu_b * c.g * np.maximum(F - nodes, 0.0))
@@ -88,7 +128,16 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         vmax2 = np.minimum(vmax2, (2 * c.v_max) ** 2)
 
         shift = 0.0 if s_last_solve is None else ((s - s_last_solve) % track.L) / c.ds
-        res = mpc.solve([ey, epsi, v], kap, mu_stage, wl, wr, u_prev, vmax2, shift=shift)
+        if dyn:
+            x_mpc = [ey, wrap_angle(x[2] - track.heading(s)), x[3], x[4], x[5], x[6]]
+        else:
+            x_mpc = [ey, epsi, v]
+        hist_s.append(s_total); hist_t.append(t); hist_x.append(list(x_mpc))
+        ss = safe_set(s_total + c.N * c.ds) if use_lmpc else None
+        if use_lmpc and mpc is not last_mpc:
+            shift = 0.0
+        res = mpc.solve(x_mpc, kap, mu_stage, wl, wr, u_prev, vmax2, shift=shift, **({"ss": ss} if use_lmpc else {}))
+        last_mpc = mpc
         s_last_solve = s
         if res["ok"]:
             u = res["u"]
@@ -100,6 +149,10 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
                 u = np.array([min(last_plan[0, k], -0.3 * float(mu_stage[0]) * c.g), last_plan[1, k]])
             else:
                 u = np.array([-0.3 * float(mu_stage[0]) * c.g, 0.0])
+            if dyn:
+                u[1] = 0.0  # hold steering
+        u_mpc = u
+        u = to_plant(u_mpc, x[6])
         pred.append((t, res["X"]))
 
         F = plant.tire_forces(x, u, mu_felt)
@@ -108,17 +161,20 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         log["a"].append(u[0]); log["delta"].append(u[1]); log["mu_true"].append(mu_felt)
         log["mu_stage0"].append(float(mu_stage[0])); log["vN_max"].append(vN)
         log["util_f"].append(F["f"]["util"]); log["util_r"].append(F["r"]["util"])
+        log["alpha_f"].append(F["f"]["alpha"]); log["alpha_r"].append(F["r"]["alpha"])
         log["beta"].append(float(np.arctan2(x[4], max(x[3], 1e-3))))
         log["ok"].append(res["ok"]); log["t_solve"].append(res["t_solve"])
         log["slack_fric"].append(res["slack"]["fric"]); log["slack_track"].append(res["slack"]["track"])
         log["slack_term"].append(res["slack"]["term"])
-        log["a_y_cmd"].append(v ** 2 * np.tan(u[1]) / c.L)
+        log["slack_ss"].append(res["slack"].get("ss", 0.0)); log["lmpc"].append(bool(use_lmpc))
+        # kinematic: commanded a_y; dynamic: actual a_y = vy_dot + vx r (the MPC commands forces, not a_y)
+        log["a_y_cmd"].append(plant.f(x, u, mu_felt)[4] + x[3] * x[5] if dyn else v ** 2 * np.tan(u[1]) / c.L)
 
         def mu_fn(X, Y, dt_off, _t=t, _s=s):
             return float(fric.mu(_s, _t + dt_off))  # friction under the car, frozen in s over dt
 
         x = plant.step(x, u, cfg.dt, mu_fn)
-        u_prev = u
+        u_prev = u_mpc
         t += cfg.dt
         if cfg.verbose and len(log["t"]) % 20 == 0:
             print(f"t={t:5.2f} s={s_total:6.2f} v={v:4.2f} ey={ey:+.2f} mu={mu_felt:.2f} "
@@ -126,11 +182,12 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
 
     log = {k: np.asarray(v) for k, v in log.items()}
     lap_start_times = np.concatenate([[0.0], np.cumsum(lap_times)])[:len(lap_times)]
-    return dict(log=log, pred=pred, lap_times=lap_times, lap_start_times=lap_start_times, metrics=metrics(log, track, lap_times, n_fail, c),
+    return dict(log=log, pred=pred, lap_times=lap_times, lap_start_times=lap_start_times,
+                metrics=metrics(log, track, lap_times, n_fail, c, plant.peak_slip()),
                 finished=s_total >= cfg.n_laps * track.L)
 
 
-def metrics(log, track, lap_times, n_fail, c: NMPCConfig):
+def metrics(log, track, lap_times, n_fail, c, alpha_peak):
     w = np.minimum(track.width_left(log["s"]), track.width_right(log["s"]))
     a_cmd = np.hypot(log["a"], log["a_y_cmd"])
     return dict(
@@ -140,7 +197,8 @@ def metrics(log, track, lap_times, n_fail, c: NMPCConfig):
         mean_solve_ms=float(1e3 * np.mean(log["t_solve"])),
         max_solve_ms=float(1e3 * np.max(log["t_solve"])),
         max_cmd_util=float(np.max(a_cmd / (log["mu_true"] * c.g))),       # commanded ||a||_2 / (mu_true g)
-        frac_axle_sat=float(np.mean(np.maximum(log["util_f"], log["util_r"]) > 0.98)),
+        frac_axle_sat=float(np.mean(np.maximum(log["util_f"], log["util_r"]) > 0.98)),   # includes full throttle
+        frac_past_peak=float(np.mean(np.maximum(np.abs(log["alpha_f"]), np.abs(log["alpha_r"])) > alpha_peak)),
         max_abs_beta_deg=float(np.degrees(np.max(np.abs(log["beta"])))),
         n_track_exit=int(np.sum(np.abs(log["ey"]) > w - 0.155)),            # car edge past the track edge
         max_abs_ey=float(np.max(np.abs(log["ey"]))),

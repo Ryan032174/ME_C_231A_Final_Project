@@ -75,11 +75,25 @@ class FrictionField:
         return self._mu(s, t, CA)
 
 
-def default_field(L: float, rain: bool = True) -> FrictionField:
-    """Scenario used by the demo: a wet patch, a dirt patch, and a rain front."""
+SCENARIOS = ("baseline", "braking_rain")
+
+
+def default_field(L: float, rain: bool = True, scenario: str = "braking_rain") -> FrictionField:
+    """Static terrain (known to the 'map' level) plus an optional rain front (unknown to it).
+
+    baseline     : rain (x0.6) on a slow section from s = 0.80 L; it barely changes the optimal lap.
+    braking_rain : rain (x0.5) over the braking zone at the end of the main straight
+                   (s ~ 0.12 L .. 0.29 L on the synthetic track), fully developed by t ~ 6.5 s,
+                   i.e. before the flying lap. Missing it means braking at dry-road rates.
+    """
+    assert scenario in SCENARIOS, scenario
     patches = [
         Patch(0.30 * L, 0.38 * L, 0.55, "wet"),
         Patch(0.62 * L, 0.70 * L, 0.75, "dirt"),
     ]
-    rf = RainFront(t_start=6.0, s_start=0.80 * L, speed=3.0, length=0.15 * L, factor=0.6) if rain else None
+    rf = None
+    if rain and scenario == "baseline":
+        rf = RainFront(t_start=6.0, s_start=0.80 * L, speed=3.0, length=0.15 * L, factor=0.6)
+    elif rain:
+        rf = RainFront(t_start=3.0, s_start=0.12 * L, speed=4.0, length=0.17 * L, factor=0.5)
     return FrictionField(L=L, mu_dry=1.0, patches=patches, rain=rf)

@@ -15,23 +15,31 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from racing_mpc.benchmark import min_time_lap  # noqa: E402
+from racing_mpc.benchmark import min_time_lap, min_time_lap_dyn  # noqa: E402
 from racing_mpc.friction import default_field  # noqa: E402
 from racing_mpc.info import FrictionBelief  # noqa: E402
 from racing_mpc.nmpc import NMPCConfig  # noqa: E402
+from racing_mpc.nmpc_dyn import DynNMPCConfig  # noqa: E402
 from racing_mpc.plots import plot_sweep  # noqa: E402
 from racing_mpc.sim import SimConfig, run  # noqa: E402
 from racing_mpc.track import synthetic_track  # noqa: E402
 
 
+def make_cfg(model, terminal, mu_scale):
+    if model == "dyn":
+        return DynNMPCConfig(terminal=terminal, mu_scale=0.95 if mu_scale is None else mu_scale)
+    return NMPCConfig(terminal=terminal, mu_scale=0.75 if mu_scale is None else mu_scale)
+
+
 def one(args):
-    level, terminal, vis, rain, mu_scale = args
+    level, terminal, vis, rain, mu_scale, model, scenario = args
     track = synthetic_track()
-    fric = default_field(track.L, rain=rain)
-    ncfg = NMPCConfig(terminal=terminal, mu_scale=mu_scale)
-    res = run(track, fric, FrictionBelief(level, d_vis=vis), SimConfig(nmpc=ncfg))
-    m = dict(res["metrics"], level=level, terminal=terminal, d_vis=vis, rain=rain, mu_scale=mu_scale,
-             finished=res["finished"])
+    fric = default_field(track.L, rain=rain, scenario=scenario)
+    ncfg = make_cfg(model, terminal, mu_scale)
+    res = run(track, fric, FrictionBelief(level, d_vis=vis), SimConfig(nmpc=ncfg, v0=3.0))
+    m = dict(res["metrics"], level=level, terminal=terminal, d_vis=vis, rain=rain, mu_scale=ncfg.mu_scale,
+             model=model, scenario=scenario, finished=res["finished"],
+             t_fly=res["lap_start_times"][-1] if len(res["lap_start_times"]) >= 2 else np.nan)
     print(f"{level:8s} {terminal:8s} vis={vis:<6g} lap={m['lap_time']:.2f} exits={m['n_track_exit']} "
           f"fails={m['n_solver_fail']}", flush=True)
     return m
@@ -43,28 +51,35 @@ def main():
     ap.add_argument("--terminals", nargs="+", default=["none", "stop", "profile"])
     ap.add_argument("--vis", nargs="+", type=float, default=[3.0, 8.0, 1e9])
     ap.add_argument("--rain", action="store_true")
-    ap.add_argument("--mu-scale", type=float, default=0.75)
+    ap.add_argument("--model", default="dyn", choices=["kin", "dyn"])
+    ap.add_argument("--mu-scale", type=float, default=None, help="default 0.75 (kin) / 0.95 (dyn)")
+    ap.add_argument("--scenario", default="braking_rain", choices=["baseline", "braking_rain"])
     ap.add_argument("--jobs", type=int, default=os.cpu_count())
     ap.add_argument("--out", default="results")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
-    grid = list(itertools.product(a.levels, a.terminals, a.vis, [a.rain], [a.mu_scale]))
+    grid = list(itertools.product(a.levels, a.terminals, a.vis, [a.rain], [a.mu_scale], [a.model], [a.scenario]))
     with Pool(a.jobs) as pool:
         rows = pool.map(one, grid)
     df = pd.DataFrame(rows)
     df["vis_label"] = df["d_vis"].map(lambda v: "full" if v > 1e6 else f"{v:g} m")
     track = synthetic_track()
-    bench = min_time_lap(track, default_field(track.L, rain=a.rain), NMPCConfig(mu_scale=a.mu_scale))
+    # benchmark starts its flying lap at the median flying-lap start time of the runs (rain is time-varying)
+    t_fly = float(np.nanmedian(df["t_fly"]))
+    bfun = min_time_lap_dyn if a.model == "dyn" else min_time_lap
+    bench = bfun(track, default_field(track.L, rain=a.rain, scenario=a.scenario),
+                 make_cfg(a.model, "profile", a.mu_scale), t_start=t_fly)
     df["bench_lap_time"] = bench["lap_time"]
-    df.to_csv(os.path.join(a.out, "sweep.csv"), index=False)
+    tag = f"{a.model}_{a.scenario}{'_rain' if a.rain else ''}"
+    df.to_csv(os.path.join(a.out, f"sweep_{tag}.csv"), index=False)
     for metric, lab, b in (("lap_time", "flying lap time [s]", bench["lap_time"]),
-                           ("frac_axle_sat", "fraction of steps with a saturated axle", None),
+                           ("frac_past_peak", "fraction of steps with slip past the tire peak", None),
                            ("n_track_exit", "steps with car outside track", None)):
         d = df.copy()
         if metric == "lap_time":
             d.loc[~d["finished"], metric] = np.nan
-        plot_sweep(d, os.path.join(a.out, f"sweep_{metric}.png"), metric, lab, b)
+        plot_sweep(d, os.path.join(a.out, f"sweep_{tag}_{metric}.png"), metric, lab, b)
     print(df.drop(columns=["vis_label"]).to_string())
 
 
