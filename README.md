@@ -109,33 +109,68 @@ Flying lap times [s]. The god's-eye OCP gives 10.56 s. Figures and CSV are in `d
 
 `--model dyn` runs at 95% of the believed friction with no slip past the tire peak. Dry, it reaches 9.30 s against a 9.21 s benchmark.
 
-Flying lap times [s] with the rain on, rerun Nov 26 night. This run includes the DNF stop, interpolated lap times, the corrected slack ranking, and prob σ growing 0.1/m with a 0.4 cap. The god's-eye OCP gives 9.47 s. "(n×)" counts control steps with the car's edge outside the track. DNF means the car left the track or stalled for 1 s. Figure: `docs/figures/sweep_dyn_braking_rain_rain_lap_time.png`.
+Flying lap times [s] with the rain on, final rerun Nov 26 night. Everything is included: the DNF stop, interpolated lap times, the slack ranking, prob σ growing 0.1/m with a 0.4 cap, the x0 clamp, and plan-replay fallback. The god's-eye OCP gives 9.47 s. "(n×)" counts steps with the car's edge outside the track. DNF means the car left the track or stalled for 1 s. Figure: `docs/figures/sweep_dyn_braking_rain_rain_lap_time.png`.
 
 | terminal | level | 3 m | 8 m | full |
 |---|---|---|---|---|
-| profile | oracle | 9.55 | 9.55 | 9.55 |
-| profile | map (wrong prior) | 9.97 (13×) | 9.63 | 9.55 |
-| profile | onboard | 10.34 | 9.59 | 9.55 |
-| profile | prob | 9.96 | 9.65 | 9.81 |
-| none | oracle / map / onboard / prob | 9.59 / 10.51 (22×) / DNF stalled / 9.93 | 9.59 / 9.73 / 9.58 / 9.71 | 9.59 / 9.59 / 9.59 / 9.76 |
-| stop | oracle / map / onboard / prob | 14.24 / 13.67 / 16.11 / 16.35 | 10.12 / 10.08 / 10.58 / 10.70 | 9.59 / 9.59 / 9.59 / 9.76 |
+| profile | oracle | 9.53 | 9.53 | 9.53 |
+| profile | map (wrong prior) | 9.92 (9×) | 9.59 | 9.53 |
+| profile | onboard | 9.62 | 9.61 | 9.53 |
+| profile | prob | 9.96 | 9.65 | 9.74 |
+| none | oracle / map / onboard / prob | 9.57 / 11.19 (30×) / 9.77 / 9.92 | 9.57 / DNF / DNF / 9.73 | 9.57 / 9.57 / 9.57 / 9.73 |
+| stop | oracle / map / onboard / prob | 14.24 / 13.67 / 16.11 / 16.35 | 10.12 / 10.08 / 10.58 / 10.70 | 9.57 / 9.57 / 9.57 / 9.73 |
 
-**What this says so far**
+**What this says (synthetic track)**
 
-- **Information matters only when visibility is short.** With full visibility every level is within 0.3 s of the oracle. At 3 m:
-  - the oracle is within 1% of the god's-eye lap;
-  - a wrong prior (map) is about 0.4 s slower *and* leaves the track;
-  - with no terminal set, the wrong prior is 0.95 s slower with 22 exit steps.
-- **The terminal set is what makes poor information safe.** Onboard-only with no terminal set crashes (DNF). With the speed-profile set, which brakes at the floor μ_min = 0.4 beyond sight, it finishes cleanly but is the slowest finisher (10.34 s), because it pays for its pessimism on every corner.
-- **Calibrated uncertainty gets the map's speed without its exits.** prob matches map's lap time (9.96 s vs 9.97 s) with zero exits. The tightening only works if σ grows fast enough beyond the frontier: at 0.02/m it barely changes anything; at 0.1/m it recovers about half of the gap to the oracle. See `docs/figures/prob_sigma_rate.png` and `sweep_dyn_braking_rain_rain_sigrate.csv`.
-  - The price: about 0.25 s with full visibility, from the 3% within-sight tightening (z·σ_seen).
-- **Stop-within-sight is safe but very slow:** up to +6.9 s at 3 m, which is the GSI's point. It is never needed with full visibility.
+- **Information matters only when visibility is short.** With full visibility every level is within 0.2 s of the oracle, which is within 0.6% of the god's-eye lap.
+- **The speed-profile terminal set is what makes poor information safe and fast.** With it, every level finishes, and onboard-only (floor μ_min = 0.4 beyond sight) is within 0.1 s of the oracle. Without it, map and onboard DNF at 8 m, and the wrong prior racks up 30 exit steps at 3 m.
+- **A wrong prior (map) is the dangerous case.** It is the only level that leaves the track even with the terminal set, because the set is built from wrong friction.
+- **Calibrated uncertainty (prob) trades speed for safety.** It has no exits, but it is about 0.4 s slower than the oracle at 3 m and about 0.2 s slower with full visibility. The tightening only helps if σ grows fast enough beyond the frontier (`docs/figures/prob_sigma_rate.png`).
+- **Stop-within-sight is safe but very slow:** up to +6.9 s at 3 m, which is the GSI's point.
 
 **LMPC** (`scripts/run_lmpc.py`; spatial local LMPC: convex hull of stored states at s_N on previous laps, Q = recorded time over the next 30 m)
 
 - **Dry.** Two seed laps with the speed-profile NMPC, then LMPC: 9.58 → 9.35 → 9.27–9.30 s, which matches the dry benchmark (9.21 s) within about 1%.
 - **Rain arrives on lap 5** (safe set holds only dry laps). Lap 5 takes 13.1 s, with a spin and track exits, even at the oracle level. The safe set pulls the terminal state to dry-road speeds. Adding the speed-profile cap on top makes it worse (16.7 s; the constraints conflict).
 - **Condition-aware safe set (`--filter`).** It keeps only laps driven on friction ≤ the current belief, and falls back to the speed-profile NMPC when none qualify. The rain lap itself is then fine (9.55 s vs 9.47 s wet benchmark), but later LMPC laps built from one or two wet laps still diverge. This is open; see below.
+
+## Real track: Oschersleben (f1tenth_racetracks), Nov 26 night
+
+```bash
+git clone --depth 1 https://github.com/f1tenth/f1tenth_racetracks ../f1tenth_racetracks   # GPL-3.0, not vendored
+python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4 --track ../f1tenth_racetracks/Oschersleben/Oschersleben_centerline.csv
+```
+
+- **Track:** 258 m with 1.1 m half-width. The raw centerline is smoothed with a 1 m Gaussian (`load_f1tenth_csv(smooth=1.0)`), because the raw points produce spurious curvature spikes (radius down to 0.44 m on some tracks).
+- **Rain:** placed automatically over the track's biggest braking zone (`friction.biggest_braking_zone`): μ × 0.5 from 6 m before braking starts to 2 m past the apex. The same rule works for any track.
+- **Results:** flying lap times [s]. The god's-eye OCP gives 28.74 s. Figure: `docs/figures/sweep_Oschersleben_dyn_braking_rain_rain_lap_time.png`.
+
+| terminal | level | 3 m | 8 m | full |
+|---|---|---|---|---|
+| profile | oracle | 29.23 | 29.23 | 29.23 |
+| profile | map (wrong prior) | DNF | 30.05 (35×) | 29.23 |
+| profile | onboard | 29.31 (5×) | 29.12 | 29.23 |
+| profile | prob | DNF | 29.60 | 29.74 |
+| none | oracle / map / onboard / prob | DNF / DNF / 29.39 / DNF | DNF / DNF / 29.27 / 29.61 | DNF / DNF / DNF / 29.72 (7×) |
+| stop | oracle / map / onboard / prob | 45.13 / 44.63 / 56.76 / 56.84 | 31.11 / 30.71 / 35.71 / 35.99 | DNF / DNF / DNF / 29.72 (7×) |
+
+**The headline result on a real track: without a terminal set, even the oracle crashes, at every visibility.**
+
+- The 15 m horizon is shorter than the braking distance needed for Oschersleben's tight corners at 10 m/s. So `none`, and `stop` with full visibility (where the stop constraint is inactive), drive into corners they can't make.
+- This is the recursive-feasibility problem in practice. It's milder on the synthetic track only because that track's corners are gentler.
+- The speed-profile terminal set fixes it for every level that has reasonable information. The oracle comes within 1.7% of the god's-eye lap.
+
+**Other findings on this track**
+
+- **Wrong prior.** map, and prob whose mean is the map, DNF at 3 m even with the terminal set: the set is built from the wrong friction.
+- **Onboard-only.** Floor-μ braking makes it robust and close to the oracle.
+- **Stop-within-sight** is 1.5–2× slower at 3 m.
+
+**Controller robustness fixes found on this track** (they also apply to the synthetic results):
+
+- **Infeasible initial state.** The plant can overshoot v_max slightly (10.65 m/s under full throttle). The MPC's initial state then violated its own hard v ≤ v_max bound, making the problem infeasible at corner entry. The measured speed is now clamped into the bounds.
+- **Fallback and retry.** On a failed solve, the dynamic controller replays its last plan instead of freezing the steering, and the solve is retried once from a cold start.
+- **Result:** 0 failures in 801 solves on an oracle lap, down from 28.
 
 ## Open problems (next steps)
 
@@ -144,4 +179,5 @@ Flying lap times [s] with the rain on, rerun Nov 26 night. This run includes the
    - enlarge the hull with more offsets;
    - use time-varying weights.
 2. **Prob level.** A rain-probability mixture prior instead of a Gaussian around the dry map. Repeat runs with random rain placement to report violation rates (chance constraints only promise 1 − ε).
-3. **Real track.** Clone `f1tenth_racetracks` and run on a real track (e.g. `--track path/to/Spielberg_centerline.csv`).
+3. **More real tracks.** BrandsHatch is the next cleanest centerline. Report a cross-track summary (lap-time gap to the god's-eye OCP, DNF count).
+4. **Freeze the controller and rerun every grid once** before the report. Every solver or penalty fix so far has shifted the numbers.

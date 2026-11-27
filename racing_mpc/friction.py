@@ -78,7 +78,19 @@ class FrictionField:
 SCENARIOS = ("baseline", "braking_rain")
 
 
-def default_field(L: float, rain: bool = True, scenario: str = "braking_rain") -> FrictionField:
+def biggest_braking_zone(track, v_max: float = 10.0, window: float = 25.0):
+    """(s_brake_start, s_apex) of the largest speed drop in the dry friction-limited profile."""
+    from .velocity_profile import lap_profile
+    v = lap_profile(track.kap, np.ones_like(track.kap), track.ds, v_max=v_max)
+    n = int(window / track.ds)
+    vv = np.concatenate([v, v[:n]])
+    drop = np.array([v[i] - vv[i:i + n].min() for i in range(len(v))])
+    i0 = int(np.argmax(drop))
+    i_apex = i0 + int(np.argmin(vv[i0:i0 + n]))
+    return track.s[i0], track.s[i0] + (i_apex - i0) * track.ds
+
+
+def default_field(L: float, rain: bool = True, scenario: str = "braking_rain", track=None) -> FrictionField:
     """Static terrain (known to the 'map' level) plus an optional rain front (unknown to it).
 
     baseline     : rain (x0.6) on a slow section from s = 0.80 L; it barely changes the optimal lap.
@@ -94,6 +106,10 @@ def default_field(L: float, rain: bool = True, scenario: str = "braking_rain") -
     rf = None
     if rain and scenario == "baseline":
         rf = RainFront(t_start=6.0, s_start=0.80 * L, speed=3.0, length=0.15 * L, factor=0.6)
-    elif rain:
+    elif rain and track is None or (rain and getattr(track, "name", "") == "synthetic"):
         rf = RainFront(t_start=3.0, s_start=0.12 * L, speed=4.0, length=0.17 * L, factor=0.5)
+    elif rain:  # any other track: rain over its biggest braking zone, developed before lap 2
+        s0, s_apex = biggest_braking_zone(track)
+        start, length = s0 - 6.0, (s_apex - s0) + 8.0
+        rf = RainFront(t_start=3.0, s_start=start % L, speed=8.0, length=length, factor=0.5)
     return FrictionField(L=L, mu_dry=1.0, patches=patches, rain=rf)

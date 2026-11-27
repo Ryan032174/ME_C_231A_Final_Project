@@ -22,7 +22,7 @@ from racing_mpc.nmpc import NMPCConfig  # noqa: E402
 from racing_mpc.nmpc_dyn import DynNMPCConfig  # noqa: E402
 from racing_mpc.plots import plot_sweep  # noqa: E402
 from racing_mpc.sim import SimConfig, run  # noqa: E402
-from racing_mpc.track import synthetic_track  # noqa: E402
+from racing_mpc.track import load_f1tenth_csv, synthetic_track  # noqa: E402
 
 
 def make_cfg(model, terminal, mu_scale):
@@ -31,12 +31,19 @@ def make_cfg(model, terminal, mu_scale):
     return NMPCConfig(terminal=terminal, mu_scale=0.75 if mu_scale is None else mu_scale)
 
 
+def get_track(track_csv):
+    if not track_csv:
+        return synthetic_track()
+    name = os.path.basename(track_csv).replace("_centerline.csv", "")
+    return load_f1tenth_csv(track_csv, name=name)
+
+
 def one(args):
-    level, terminal, vis, rain, mu_scale, model, scenario, sigma_max, sigma_rate = args
-    track = synthetic_track()
-    fric = default_field(track.L, rain=rain, scenario=scenario)
+    level, terminal, vis, rain, mu_scale, model, scenario, sigma_max, sigma_rate, track_csv = args
+    track = get_track(track_csv)
+    fric = default_field(track.L, rain=rain, scenario=scenario, track=track)
     ncfg = make_cfg(model, terminal, mu_scale)
-    res = run(track, fric, FrictionBelief(level, d_vis=vis, sigma_max=sigma_max, sigma_rate=sigma_rate), SimConfig(nmpc=ncfg, v0=3.0))
+    res = run(track, fric, FrictionBelief(level, d_vis=vis, sigma_max=sigma_max, sigma_rate=sigma_rate), SimConfig(nmpc=ncfg, v0=3.0, t_max=20.0 + 2 * track.L / 3.0))
     m = dict(res["metrics"], level=level, terminal=terminal, d_vis=vis, rain=rain, mu_scale=ncfg.mu_scale,
              model=model, scenario=scenario, sigma_max=sigma_max, sigma_rate=sigma_rate, finished=res["finished"],
              dnf_reason=res["dnf_reason"] or "",
@@ -59,25 +66,26 @@ def main():
                     help="prob level: cap on sigma beyond the frontier (several values = extra sweep axis)")
     ap.add_argument("--sigma-rate", nargs="+", type=float, default=[0.10],
                     help="prob level: sigma growth per metre beyond the frontier")
+    ap.add_argument("--track", default="", help="f1tenth_racetracks *_centerline.csv (default: synthetic)")
     ap.add_argument("--tag", default="")
     ap.add_argument("--jobs", type=int, default=os.cpu_count())
     ap.add_argument("--out", default="results")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
-    grid = list(itertools.product(a.levels, a.terminals, a.vis, [a.rain], [a.mu_scale], [a.model], [a.scenario], a.sigma_max, a.sigma_rate))
+    grid = list(itertools.product(a.levels, a.terminals, a.vis, [a.rain], [a.mu_scale], [a.model], [a.scenario], a.sigma_max, a.sigma_rate, [a.track]))
     with Pool(a.jobs) as pool:
         rows = pool.map(one, grid)
     df = pd.DataFrame(rows)
     df["vis_label"] = df["d_vis"].map(lambda v: "full" if v > 1e6 else f"{v:g} m")
-    track = synthetic_track()
+    track = get_track(a.track)
     # benchmark starts its flying lap at the median flying-lap start time of the runs (rain is time-varying)
     t_fly = float(np.nanmedian(df["t_fly"]))
     bfun = min_time_lap_dyn if a.model == "dyn" else min_time_lap
-    bench = bfun(track, default_field(track.L, rain=a.rain, scenario=a.scenario),
+    bench = bfun(track, default_field(track.L, rain=a.rain, scenario=a.scenario, track=track),
                  make_cfg(a.model, "profile", a.mu_scale), t_start=t_fly)
     df["bench_lap_time"] = bench["lap_time"]
-    tag = f"{a.model}_{a.scenario}{'_rain' if a.rain else ''}{a.tag}"
+    tag = f"{(get_track(a.track).name + '_') if a.track else ''}{a.model}_{a.scenario}{'_rain' if a.rain else ''}{a.tag}"
     df.to_csv(os.path.join(a.out, f"sweep_{tag}.csv"), index=False)
     for metric, lab, b in (("lap_time", "flying lap time [s]", bench["lap_time"]),
                            ("frac_past_peak", "fraction of steps with slip past the tire peak", None),

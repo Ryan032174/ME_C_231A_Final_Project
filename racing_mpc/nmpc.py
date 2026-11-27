@@ -142,7 +142,8 @@ class SpatialNMPC:
         """shift: distance travelled since the last solve, in stages (ds units)."""
         c, opti = self.cfg, self.opti
         x0 = np.array(x0, float)
-        x0[2] = max(x0[2], c.v_min)
+        x0[2] = min(max(x0[2], c.v_min), c.v_max)  # measured speed can overshoot v_max slightly; keep x0 feasible
+        x0[1] = float(np.clip(x0[1], -1.15, 1.15))
         for k, v in dict(x0=x0, kap=kap, mu=mu, wl=wl, wr=wr, u_prev=u_prev, vmax2=vmax2).items():
             opti.set_value(self.p[k], v)
 

@@ -88,28 +88,37 @@ def plot_run(res, track, fric, bench=None, title="", path="run.png", alpha_peak=
 
 
 def plot_sweep(df, path="sweep.png", metric="lap_time", ylabel="flying lap time [s]", bench=None):
-    """One panel per terminal formulation; x = visibility; one line per information level."""
+    """One panel per terminal formulation; x = visibility; one line per information level.
+    Unfinished runs (DNF) are drawn as x markers above the data, offset per level."""
     terms = list(dict.fromkeys(df["terminal"]))
     levels = list(dict.fromkeys(df["level"]))
-    fig, axes = plt.subplots(1, len(terms), figsize=(3.6 * len(terms), 3.2), sharey=True)
+    vis_order = list(dict.fromkeys(df.sort_values("d_vis")["vis_label"]))
+    xpos = {v: i for i, v in enumerate(vis_order)}
+    fig, axes = plt.subplots(1, len(terms), figsize=(3.6 * len(terms), 3.4), sharey=True)
     axes = np.atleast_1d(axes)
+    has_fin = metric == "lap_time" and "finished" in df
+    top = np.nanmax(df[metric]) * 1.05 if has_fin else None
     for ax, term in zip(axes, terms):
         for i, lev in enumerate(levels):
             d = df[(df["terminal"] == term) & (df["level"] == lev)].sort_values("d_vis")
-            ax.plot(d["vis_label"], d[metric], marker="o", ms=5, color=SERIES[i], label=lev)
-        if metric == "lap_time" and "finished" in df:
-            top = np.nanmax(df[metric]) * 1.04
-            for i, lev in enumerate(levels):
-                d = df[(df["terminal"] == term) & (df["level"] == lev) & (~df["finished"].astype(bool))]
-                if len(d):
-                    ax.scatter(d["vis_label"], np.full(len(d), top), marker="x", s=50, color=SERIES[i], zorder=4)
-                    for vl in d["vis_label"]:
-                        ax.annotate("DNF", (vl, top), textcoords="offset points", xytext=(6, -3), fontsize=7, color=TEXT2)
+            x = d["vis_label"].map(xpos).to_numpy(float)
+            ax.plot(x, d[metric], marker="o", ms=5, color=SERIES[i], label=lev)
+            if has_fin:
+                dn = ~d["finished"].astype(bool).to_numpy()
+                if dn.any():
+                    ax.scatter(x[dn] + 0.09 * (i - (len(levels) - 1) / 2), np.full(dn.sum(), top),
+                               marker="x", s=45, color=SERIES[i], zorder=4)
         if bench is not None:
             ax.axhline(bench, color=TEXT2, ls="--", lw=1, label="god's-eye OCP")
+        ax.set_xticks(range(len(vis_order)))
+        ax.set_xticklabels(vis_order)
+        ax.set_xlim(-0.4, len(vis_order) - 0.6)
         ax.set_title(f"terminal = {term}", loc="left"); ax.set_xlabel("visibility")
+    if has_fin:
+        axes[0].annotate("× = did not finish", xy=(0, top), xytext=(2, 6), textcoords="offset points",
+                         fontsize=7, color=TEXT2)
     axes[0].set_ylabel(ylabel)
-    axes[-1].legend(loc="best", fontsize=8)
+    axes[-1].legend(loc="center right", fontsize=8)
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     return path

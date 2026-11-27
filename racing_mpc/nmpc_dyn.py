@@ -185,7 +185,19 @@ class SpatialDynNMPC:
         return np.vstack([np.interp(q, np.arange(n), row) for row in A])
 
     def solve(self, x0, kap, mu, wl, wr, u_prev, vmax2, shift=0.0, ss=None):
-        """ss = (Z [6 x n_ss], Q [n_ss]) for terminal='lmpc'."""
+        """ss = (Z [6 x n_ss], Q [n_ss]) for terminal='lmpc'. A failed warm-started solve is
+        retried once from a cold start."""
+        warm = self._guess is not None
+        res = self._solve(x0, kap, mu, wl, wr, u_prev, vmax2, shift, ss)
+        if not res["ok"] and warm:
+            self._guess = None
+            r2 = self._solve(x0, kap, mu, wl, wr, u_prev, vmax2, shift, ss)
+            r2["t_solve"] += res["t_solve"]
+            r2["retried"] = True
+            res = r2
+        return res
+
+    def _solve(self, x0, kap, mu, wl, wr, u_prev, vmax2, shift=0.0, ss=None):
         c, opti = self.cfg, self.opti
         if self.n_ss:
             Z, Q = ss
@@ -193,7 +205,8 @@ class SpatialDynNMPC:
             opti.set_value(self.p_Q, Q - np.min(Q))
             opti.set_initial(self.lam, np.full(self.n_ss, 1.0 / self.n_ss))
         x0 = np.array(x0, float)
-        x0[2] = max(x0[2], c.v_min)
+        x0[2] = min(max(x0[2], c.v_min), c.v_max)  # measured speed can overshoot v_max slightly; keep x0 feasible
+        x0[1] = float(np.clip(x0[1], -1.15, 1.15))
         for k, v in dict(x0=x0, kap=kap, mu=mu, wl=wl, wr=wr, u_prev=u_prev, vmax2=vmax2).items():
             opti.set_value(self.p[k], v)
         if self._guess is None:

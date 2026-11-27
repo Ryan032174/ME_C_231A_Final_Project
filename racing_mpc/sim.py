@@ -180,12 +180,13 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         else:  # fallback: next input of the last successful plan, with mild braking
             n_fail += 1
             if last_plan is not None:
-                k = min(int(round(v * (t - t_plan) / c.ds)), c.N - 1)
-                u = np.array([min(last_plan[0, k], -0.3 * float(mu_stage[0]) * c.g), last_plan[1, k]])
+                k = min(int(v * (t - t_plan) / c.ds), c.N - 1)
+                if dyn:  # replay the last successful plan (its steering-rate sequence)
+                    u = np.array([last_plan[0, k], last_plan[1, k]])
+                else:
+                    u = np.array([min(last_plan[0, k], -0.3 * float(mu_stage[0]) * c.g), last_plan[1, k]])
             else:
                 u = np.array([-0.3 * float(mu_stage[0]) * c.g, 0.0])
-            if dyn:
-                u[1] = 0.0  # hold steering
         u_mpc = u
         u = to_plant(u_mpc, x[6])
         pred.append((t, res["X"]))

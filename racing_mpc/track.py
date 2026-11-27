@@ -118,10 +118,19 @@ def synthetic_track(half_width: float = 1.1, scale: float = 1.0) -> Track:
     return Track(pts[:, 0], pts[:, 1], half_width, half_width, name="synthetic")
 
 
-def load_f1tenth_csv(path: str, name: str | None = None) -> Track:
+def load_f1tenth_csv(path: str, name: str | None = None, smooth: float = 1.0) -> Track:
     """Load a centerline CSV from f1tenth_racetracks: x_m, y_m, w_tr_right_m, w_tr_left_m.
 
+    smooth: Gaussian smoothing length [m] applied (periodically) to the raw points before the
+    spline fit; the raw centerlines are noisy enough to create spurious curvature spikes.
     The f1tenth_racetracks data is GPL-3.0; it is not vendored in this repo.
     """
+    from scipy.ndimage import gaussian_filter1d
     d = np.loadtxt(path, delimiter=",", comments="#")
-    return Track(d[:, 0], d[:, 1], w_left=d[:, 3], w_right=d[:, 2], name=name or path)
+    x, y = d[:, 0], d[:, 1]
+    if smooth > 0:
+        step = np.mean(np.hypot(np.diff(x), np.diff(y)))
+        sig = smooth / step
+        x = gaussian_filter1d(x, sig, mode="wrap")
+        y = gaussian_filter1d(y, sig, mode="wrap")
+    return Track(x, y, w_left=d[:, 3], w_right=d[:, 2], name=name or path)
