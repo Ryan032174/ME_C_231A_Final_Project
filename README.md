@@ -12,7 +12,7 @@ Every closed-loop lap is measured against a god's-eye minimum-time OCP.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                                   # 13 tests, ~10 s
+python -m pytest -q                                   # 15 tests, ~10 s
 python scripts/run_demo.py --level map --terminal profile --vis 3 --rain      # dynamic model, braking-rain scenario
 python scripts/run_demo.py --model kin --scenario baseline --rain             # the original kinematic setup
 python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4                     # 36 runs -> results/sweep_*.png/.csv

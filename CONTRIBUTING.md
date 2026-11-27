@@ -38,7 +38,7 @@ If you add a feature, add a quick test for it in `tests/` (seconds, not minutes)
 | Plant, friction field | Jad | `racing_mpc/plant.py`, `racing_mpc/friction.py` |
 | Benchmark, final runs | Samuel | `racing_mpc/benchmark.py`, `scripts/run_sweep.py` |
 | Information levels, uncertainty | James | `racing_mpc/info.py`, new Monte Carlo scripts |
-| Figures, video, replay | Adrien | `racing_mpc/plots.py`, `scripts/replay.py` |
+| Figures, video, replay | Adrien | `racing_mpc/plots.py`, `scripts/replay.py`, `scripts/driver_view.py`, `scripts/export_replay.py`, `viewer/replay.html` |
 | Controllers, simulation loop | Ryan | `racing_mpc/nmpc.py`, `racing_mpc/nmpc_dyn.py`, `racing_mpc/sim.py` |
 
 To change a file you don't own, tell its owner first (or ask them to make the change). Shared files (`README.md`, `requirements.txt`) get short, focused edits.
