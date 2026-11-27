@@ -157,9 +157,18 @@ Flying lap times [s]. The god's-eye OCP gives 10.56 s. Figures and CSV are in `d
 
 **LMPC** (`scripts/run_lmpc.py`; spatial local LMPC: convex hull of stored states at s_N on previous laps, Q = recorded time over the next 30 m)
 
-- **Dry.** Two seed laps with the speed-profile NMPC, then LMPC: 9.58 → 9.35 → 9.27–9.30 s, which matches the dry benchmark (9.21 s) within about 1%.
-- **Rain arrives on lap 5** (safe set holds only dry laps). Lap 5 takes 13.1 s, with a spin and track exits, even at the oracle level. The safe set pulls the terminal state to dry-road speeds. Adding the speed-profile cap on top makes it worse (16.7 s; the constraints conflict).
-- **Condition-aware safe set (`--filter`).** It keeps only laps driven on friction ≤ the current belief, and falls back to the speed-profile NMPC when none qualify. The rain lap itself is then fine (9.55 s vs 9.47 s wet benchmark), but later LMPC laps built from one or two wet laps still diverge. This is open; see below.
+Provisional rerun, Nov 27, after the steering-penalty fix (9f523c9); rain arrives on lap 5; wet benchmark 9.48 s, dry 9.24 s.
+
+| Level, visibility | Laps 1–4 (dry) [s] | Laps 5–8 (rain) [s] | Exits |
+|---|---|---|---|
+| oracle, full | 9.84 / 9.75 / 9.46 / 9.52 | 9.59 / 9.50 / 9.61 / 9.54 | 0 |
+| oracle, full, `--filter` | 9.84 / 9.75 / 9.46 / 9.52 | 9.61 / 9.52 / 9.74 / 9.78 | 0 |
+| onboard, 3 m | 9.76 / 9.43 / 9.34 / 9.52 | 9.68 / 9.68 / 9.75 / 9.68 | 0 |
+| map, 3 m | 9.84 / 9.75 / 9.46 / 9.52 | DNF on lap 5 | 24 |
+
+- **Rain no longer breaks LMPC.** Before the fix, lap 5 took 13.1 s with a spin; that divergence came from the same steering instability as the oracle crashes. Now the oracle's rain laps are within about 1.5% of the wet benchmark, and the condition-aware filter is no longer needed (it is slightly slower).
+- **Information decides here too.** With map information at 3 m, LMPC crashes on the first rain lap; with the onboard floor it finishes every lap with no exits, about 0.1–0.2 s behind the oracle.
+- **Cost of the fix.** Dry LMPC laps are 9.46–9.52 s against the 9.24 s benchmark (they were 9.27–9.30 s before).
 
 ## Real tracks (f1tenth_racetracks), provisional rerun Nov 27
 
@@ -263,10 +272,7 @@ python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4 --track ../f1tenth_rac
 
 ## Open problems (next steps)
 
-1. **LMPC with changing friction.** With a 1–2 lap wet safe set, the plan copies stored states exactly. Penalty ranking matters: slip and track slacks must dominate the safe-set slack, which is now the case. Still to try:
-   - drop vy, r and δ from the terminal hull;
-   - enlarge the hull with more offsets;
-   - use time-varying weights.
+1. **LMPC.** Rain is handled since the steering fix (see above). Still open: recover the dry-lap pace lost to the steering penalty, and test LMPC on the real tracks.
 2. **Prob level.** A rain-probability mixture prior instead of a Gaussian around the dry map. Repeat runs with random rain placement to report violation rates (chance constraints only promise 1 − ε).
 3. **Show the terminal set's value differently.** After the steering fix the oracle no longer needs it, and it does not rescue a wrong prior. Candidates: harsher scenarios (rain beyond sight on a fast corner), a terminal set built from the onboard floor for every level, or the feasibility argument itself.
 4. **Error bars.** Lap times vary by up to about 0.4 s between near-identical runs on the synthetic track; repeat runs with perturbed rain placement before comparing small gaps.
