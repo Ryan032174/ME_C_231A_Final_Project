@@ -27,7 +27,7 @@ git merge main
 
 ## 2. Tests must pass
 
-Run `python -m pytest -q` before opening a PR. GitHub also runs it automatically on every PR (`.github/workflows/tests.yml`). A red check means don't merge.
+Run `python -m pytest -q` before opening a PR. Don't merge if any test fails.
 
 If you add a feature, add a quick test for it in `tests/` (seconds, not minutes).
 
