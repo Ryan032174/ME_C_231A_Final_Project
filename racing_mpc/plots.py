@@ -97,6 +97,14 @@ def plot_sweep(df, path="sweep.png", metric="lap_time", ylabel="flying lap time 
         for i, lev in enumerate(levels):
             d = df[(df["terminal"] == term) & (df["level"] == lev)].sort_values("d_vis")
             ax.plot(d["vis_label"], d[metric], marker="o", ms=5, color=SERIES[i], label=lev)
+        if metric == "lap_time" and "finished" in df:
+            top = np.nanmax(df[metric]) * 1.04
+            for i, lev in enumerate(levels):
+                d = df[(df["terminal"] == term) & (df["level"] == lev) & (~df["finished"].astype(bool))]
+                if len(d):
+                    ax.scatter(d["vis_label"], np.full(len(d), top), marker="x", s=50, color=SERIES[i], zorder=4)
+                    for vl in d["vis_label"]:
+                        ax.annotate("DNF", (vl, top), textcoords="offset points", xytext=(6, -3), fontsize=7, color=TEXT2)
         if bench is not None:
             ax.axhline(bench, color=TEXT2, ls="--", lw=1, label="god's-eye OCP")
         ax.set_title(f"terminal = {term}", loc="left"); ax.set_xlabel("visibility")
@@ -107,7 +115,7 @@ def plot_sweep(df, path="sweep.png", metric="lap_time", ylabel="flying lap time 
     return path
 
 
-def plot_lmpc(res, bench, seed_laps, rain_lap, path):
+def plot_lmpc(res, bench, seed_laps, rain_lap, path, bench_wet=None):
     """Lap time per lap (learning curve) and safe-set slack over time."""
     lt = np.asarray(res["lap_times"])
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 3.4))
@@ -117,6 +125,8 @@ def plot_lmpc(res, bench, seed_laps, rain_lap, path):
     a1.axvspan(0.5, seed_laps + 0.5, color="#ececec", lw=0, label="seed laps (speed-profile NMPC)")
     if rain_lap:
         a1.axvline(rain_lap - 0.5, color=SERIES[7], lw=1.5, label="rain starts")
+    if bench_wet is not None:
+        a1.axhline(bench_wet, color=TEXT2, ls=":", lw=1.2, label="god's-eye OCP (wet)")
     a1.set_xlabel("lap"); a1.set_ylabel("lap time [s]"); a1.legend(fontsize=8)
     log = res["log"]
     a2.plot(log["t"], log["slack_ss"], color=SERIES[0], lw=1.2)

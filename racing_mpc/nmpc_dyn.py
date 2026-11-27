@@ -73,7 +73,7 @@ class DynNMPCConfig:
     r_ddelta: float = 1e-3
     w_track: float = 1e3
     w_term: float = 1e2
-    w_slip: float = 1e2
+    w_slip: float = 1e4       # slip and track slacks must dominate the safe-set slack
     margin: float = 0.2
     mu_scale: float = 0.95
     terminal: str = "profile"  # 'none' | 'profile' | 'stop' | 'lmpc'
@@ -84,7 +84,10 @@ class DynNMPCConfig:
     ss_offsets: tuple = (-0.5, 0.0, 0.5)   # arc-length offsets around s_N [m]
     ss_horizon: float = 30.0  # Q = recorded time to cover the next ss_horizon metres
     seed_laps: int = 2        # laps driven with terminal='profile' before LMPC starts
-    w_ss: float = 1e3         # penalty on the safe-set slack (scaled per state)
+    w_ss: float = 1e2         # penalty on the safe-set slack (scaled per state)
+    lmpc_profile_cap: bool = False  # also impose the info-aware terminal speed cap v_N <= v_safe(s_N)
+    ss_filter: bool = False   # condition-aware safe set: keep only laps recorded on friction <= current belief
+    ss_mu_tol: float = 0.05
 
     @property
     def L(self):
@@ -156,7 +159,7 @@ class SpatialDynNMPC:
             opti.subject_to(lam >= 0)
             opti.subject_to(ca.sum1(lam) == 1)
             opti.subject_to(X[:, N] == p_Z @ lam + Sss)
-            scale = ca.DM([10.0, 10.0, 1.0, 1.0, 1.0, 10.0])
+            scale = ca.DM([3.0, 3.0, 1.0, 0.3, 0.3, 1.0])  # e_y, e_psi, vx matter most
             J += ca.dot(p_Q, lam) + c.w_ss * ca.sumsqr(scale * Sss)
             self.lam, self.Sss, self.p_Z, self.p_Q = lam, Sss, p_Z, p_Q
         opti.minimize(J)

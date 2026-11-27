@@ -45,18 +45,38 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         learner = SpatialDynNMPC(c, vp)
     else:
         seed = learner = SpatialDynNMPC(c, vp) if dyn else SpatialNMPC(c)
-    hist_s, hist_t, hist_x = [], [], []
+    hist_s, hist_t, hist_x, hist_mu = [], [], [], []
+    dbg = {}
 
-    def safe_set(sN_total):
-        """Stored states at s_N on previous laps (local sampled safe set) and their time-to-go."""
+    def safe_set(sN_total, s_car_total, s_car, t, mu_felt):
+        """Stored states at s_N on previous laps (local sampled safe set) and their time-to-go.
+
+        With c.ss_filter, a previous lap is used only if the friction it was driven on, over the
+        window from the car to s_N + ss_horizon, was <= the friction believed now (+ tol).
+        Returns None when no lap qualifies (caller falls back to the speed-profile NMPC)."""
         hs = np.maximum.accumulate(np.asarray(hist_s))
-        ht, hx = np.asarray(hist_t), np.asarray(hist_x)
+        ht, hx, hm = np.asarray(hist_t), np.asarray(hist_x), np.asarray(hist_mu)
+        laps = []
+        for m in range(1, int(hs[-1] // track.L) + 1):
+            if sN_total - m * track.L + min(c.ss_offsets) < hs[0]:
+                break
+            if c.ss_filter:
+                win = np.linspace(s_car_total, sN_total + c.ss_horizon, 40)
+                believed = belief.stage_mu(s_car + (win - s_car_total), s_car, t, fric, mu_felt)
+                stored = np.interp(win - m * track.L, hs, hm)
+                if np.any(stored > believed + c.ss_mu_tol):
+                    continue
+            laps.append(m)
+            if len(laps) == c.ss_laps:
+                break
+        if not laps:
+            return None
+        dbg["laps"] = tuple(laps)
+        laps = (laps * c.ss_laps)[:c.ss_laps]  # repeat if fewer valid laps than slots
         Z, Q = [], []
         for off in c.ss_offsets:
-            for m in range(1, c.ss_laps + 1):
+            for m in laps:
                 sig = sN_total + off - m * track.L
-                while sig < hs[0]:          # not enough laps yet: reuse the most recent valid lap
-                    sig += track.L
                 Z.append([np.interp(sig, hs, hx[:, i]) for i in range(hx.shape[1])])
                 Q.append(np.interp(sig + c.ss_horizon, hs, ht) - np.interp(sig, hs, ht))
         return np.array(Z).T, np.array(Q)
@@ -75,7 +95,7 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
     s_last_solve = None
     log = {k: [] for k in ("t", "s", "ey", "epsi", "v", "X", "Y", "a", "delta", "mu_true", "mu_stage0",
                            "vN_max", "util_f", "util_r", "beta", "ok", "t_solve", "slack_fric",
-                           "slack_track", "slack_term", "slack_ss", "a_y_cmd", "alpha_f", "alpha_r", "lmpc")}
+                           "slack_track", "slack_term", "slack_ss", "a_y_cmd", "alpha_f", "alpha_r", "lmpc", "ss_vx_mean", "ss_laps")}
     pred = []
     n_fail = 0
     last_plan, t_plan = None, 0.0
@@ -110,10 +130,14 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         wl, wr = track.width_left(nodes), track.width_right(nodes)
 
         use_lmpc = lmpc and len(lap_times) >= c.seed_laps
+        ss = None
+        if use_lmpc:
+            ss = safe_set(s_total + c.N * c.ds, s_total, s, t, mu_felt)
+            use_lmpc = ss is not None
         mpc = learner if use_lmpc else seed
         term = mpc.cfg.terminal
         vmax2 = np.full(c.N + 1, (2 * c.v_max) ** 2)  # inactive (avoid duplicating the v bound)
-        if term == "profile":
+        if term == "profile" or (term == "lmpc" and getattr(c, "lmpc_profile_cap", False)):
             look = nodes[-1] + np.arange(0.0, cfg.lookahead, cfg.lookahead_ds)
             mu_b = belief.brake_mu(look, s, t, fric, mu_felt) * c.mu_scale
             vN = terminal_speed(track.kappa(look), mu_b, cfg.lookahead_ds, c.v_max)
@@ -132,9 +156,8 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
             x_mpc = [ey, wrap_angle(x[2] - track.heading(s)), x[3], x[4], x[5], x[6]]
         else:
             x_mpc = [ey, epsi, v]
-        hist_s.append(s_total); hist_t.append(t); hist_x.append(list(x_mpc))
-        ss = safe_set(s_total + c.N * c.ds) if use_lmpc else None
-        if use_lmpc and mpc is not last_mpc:
+        hist_s.append(s_total); hist_t.append(t); hist_x.append(list(x_mpc)); hist_mu.append(mu_felt)
+        if mpc is not last_mpc:
             shift = 0.0
         res = mpc.solve(x_mpc, kap, mu_stage, wl, wr, u_prev, vmax2, shift=shift, **({"ss": ss} if use_lmpc else {}))
         last_mpc = mpc
@@ -167,6 +190,8 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         log["slack_fric"].append(res["slack"]["fric"]); log["slack_track"].append(res["slack"]["track"])
         log["slack_term"].append(res["slack"]["term"])
         log["slack_ss"].append(res["slack"].get("ss", 0.0)); log["lmpc"].append(bool(use_lmpc))
+        log["ss_vx_mean"].append(float(np.mean(ss[0][2])) if use_lmpc else np.nan)
+        log["ss_laps"].append(str(dbg.get("laps")) if use_lmpc else "")
         # kinematic: commanded a_y; dynamic: actual a_y = vy_dot + vx r (the MPC commands forces, not a_y)
         log["a_y_cmd"].append(plant.f(x, u, mu_felt)[4] + x[3] * x[5] if dyn else v ** 2 * np.tan(u[1]) / c.L)
 

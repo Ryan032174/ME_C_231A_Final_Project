@@ -28,6 +28,8 @@ def main():
     ap.add_argument("--level", default="oracle", choices=["oracle", "map", "onboard", "prob"])
     ap.add_argument("--vis", type=float, default=1e9)
     ap.add_argument("--rain-lap", type=int, default=0, help="lap index (1-based) when rain starts; 0 = dry")
+    ap.add_argument("--cap", action="store_true", help="add the info-aware terminal speed cap to LMPC")
+    ap.add_argument("--filter", action="store_true", help="condition-aware safe set (drop laps driven on higher friction)")
     ap.add_argument("--out", default="results")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
@@ -38,22 +40,26 @@ def main():
         wet = default_field(track.L, rain=True, scenario="braking_rain")
         fric.rain = wet.rain
         fric.rain.t_start = 1e9  # set once the rain lap begins (below)
-    cfg = DynNMPCConfig(terminal="lmpc")
+    cfg = DynNMPCConfig(terminal="lmpc", lmpc_profile_cap=a.cap, ss_filter=a.filter)
     scfg = SimConfig(nmpc=cfg, n_laps=a.laps, t_max=40.0 * a.laps, v0=3.0, verbose=True)
+
+    t_rain = {}
 
     def on_lap(k, t):  # k laps completed at time t
         if a.rain_lap and k + 1 == a.rain_lap:
+            t_rain["t"] = t
             fric.rain.t_start = t - 3.0  # rain fully developed as the lap starts
             print(f"--- rain on from lap {a.rain_lap} (t = {t:.2f} s)")
 
     res = run(track, fric, FrictionBelief(a.level, d_vis=a.vis), scfg, on_lap=on_lap)
     bench = min_time_lap_dyn(track, default_field(track.L, rain=False), cfg)
-    out = dict(lap_times=res["lap_times"], bench_dry=bench["lap_time"], metrics=res["metrics"])
-    tag = f"lmpc_{a.level}_laps{a.laps}{f'_rain{a.rain_lap}' if a.rain_lap else ''}"
+    bench_wet = min_time_lap_dyn(track, fric, cfg, t_start=t_rain["t"])["lap_time"] if t_rain else None
+    out = dict(lap_times=res["lap_times"], bench_dry=bench["lap_time"], bench_wet=bench_wet, metrics=res["metrics"])
+    tag = f"lmpc_{a.level}_laps{a.laps}{f'_rain{a.rain_lap}' if a.rain_lap else ''}{'_cap' if a.cap else ''}{'_filter' if a.filter else ''}"
     with open(os.path.join(a.out, f"{tag}.json"), "w") as fh:
         json.dump(out, fh, indent=2, default=float)
     print(json.dumps(out, indent=2, default=float))
-    plot_lmpc(res, bench["lap_time"], cfg.seed_laps, a.rain_lap, os.path.join(a.out, f"{tag}.png"))
+    plot_lmpc(res, bench["lap_time"], cfg.seed_laps, a.rain_lap, os.path.join(a.out, f"{tag}.png"), bench_wet)
 
 
 if __name__ == "__main__":
