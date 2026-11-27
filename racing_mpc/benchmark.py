@@ -1,0 +1,75 @@
+"""God's-eye benchmark: offline full-lap minimum-time OCP with perfect friction knowledge.
+
+Same spatial kinematic bicycle and L2 friction circle as the NMPC, but over the whole
+lap, with time t as a state so a moving rain front mu(s, t) is handled exactly.
+Flying lap: e_y, e_psi, v and the inputs are periodic.  The lap time is a lower
+bound for every information level that uses the same model and friction margin.
+"""
+from __future__ import annotations
+
+import casadi as ca
+import numpy as np
+
+from .friction import FrictionField
+from .nmpc import NMPCConfig
+from .track import Track
+from .velocity_profile import lap_profile
+
+
+def min_time_lap(track: Track, fric: FrictionField, cfg: NMPCConfig | None = None,
+                 ds: float = 0.5, t_start: float = 0.0, verbose: bool = False):
+    c = cfg or NMPCConfig()
+    K = int(round(track.L / ds))
+    h = track.L / K
+    s_nodes = np.arange(K + 1) * h
+    kap = track.kappa(s_nodes[:-1] + h / 2)
+    wl, wr = track.width_left(s_nodes), track.width_right(s_nodes)
+
+    opti = ca.Opti()
+    X = opti.variable(4, K + 1)  # e_y, e_psi, v, t
+    U = opti.variable(2, K)
+
+    def f(x, u, k_, s_mid):
+        ey, epsi, v = x[0], x[1], x[2]
+        sig = 1 - k_ * ey
+        sdot = v * ca.cos(epsi) / sig
+        return ca.vertcat(sig * ca.tan(epsi), v * ca.tan(u[1]) / c.L / sdot - k_, u[0] / sdot, 1 / sdot)
+
+    J = 0
+    for k in range(K):
+        x, u = X[:, k], U[:, k]
+        sm = s_nodes[k] + h / 2
+        k1 = f(x, u, kap[k], sm)
+        k2 = f(x + h / 2 * k1, u, kap[k], sm)
+        k3 = f(x + h / 2 * k2, u, kap[k], sm)
+        k4 = f(x + h * k3, u, kap[k], sm)
+        opti.subject_to(X[:, k + 1] == x + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4))
+        mu = fric.mu_casadi(sm, X[3, k])
+        amax = c.mu_scale * mu * c.g
+        ay = X[2, k] ** 2 * ca.tan(U[1, k]) / c.L
+        opti.subject_to((U[0, k] / amax) ** 2 + (ay / amax) ** 2 <= 1)
+        kn = (k + 1) % K
+        J += c.r_a * (U[0, kn] - U[0, k]) ** 2 + c.r_delta * (U[1, kn] - U[1, k]) ** 2
+    J += X[3, K] - X[3, 0]
+
+    opti.subject_to(X[3, 0] == t_start)
+    opti.subject_to(X[0:3, K] == X[0:3, 0])
+    opti.subject_to(opti.bounded(-(wr - c.margin), X[0, :].T, wl - c.margin))
+    opti.subject_to(opti.bounded(c.v_min, X[2, :], c.v_max))
+    opti.subject_to(opti.bounded(-1.2, X[1, :], 1.2))
+    opti.subject_to(opti.bounded(c.a_min, U[0, :], c.a_max))
+    opti.subject_to(opti.bounded(-c.delta_max, U[1, :], c.delta_max))
+    opti.minimize(J)
+
+    # warm start from the friction-limited centerline profile
+    v0 = lap_profile(kap, c.mu_scale * fric.mu_static(s_nodes[:-1]), h, v_max=c.v_max)
+    v0 = np.append(v0, v0[0])
+    opti.set_initial(X[2, :], np.maximum(v0, c.v_min))
+    opti.set_initial(X[3, :], t_start + np.concatenate([[0], np.cumsum(h / np.maximum(v0[:-1], c.v_min))]))
+    opti.set_initial(U[1, :], np.arctan(c.L * kap))
+    opti.solver("ipopt", {"expand": True, "print_time": False},
+                {"print_level": 5 if verbose else 0, "sb": "yes", "max_iter": 3000, "tol": 1e-6})
+    sol = opti.solve()
+    Xs, Us = sol.value(X), sol.value(U)
+    return dict(lap_time=float(Xs[3, -1] - Xs[3, 0]), s=s_nodes, ey=Xs[0], epsi=Xs[1], v=Xs[2],
+                t=Xs[3], a=Us[0], delta=Us[1], profile_centerline_time=float(np.sum(h / v0[:-1])))

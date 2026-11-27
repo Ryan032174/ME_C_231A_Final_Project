@@ -1,0 +1,147 @@
+"""Closed-loop lap simulation: truth plant + friction field + belief + spatial NMPC."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .friction import FrictionField
+from .info import FrictionBelief
+from .nmpc import NMPCConfig, SpatialNMPC
+from .plant import Plant, VehicleParams
+from .track import Track
+from .velocity_profile import terminal_speed
+
+
+@dataclass
+class SimConfig:
+    dt: float = 0.05            # control period [s]
+    n_laps: float = 2.0         # lap 1 is a standing start; lap 2 is the flying lap
+    t_max: float = 60.0
+    v0: float = 2.0
+    lookahead: float = 40.0     # terminal backward-pass window [m]
+    lookahead_ds: float = 0.25
+    verbose: bool = False
+    nmpc: NMPCConfig = field(default_factory=NMPCConfig)
+
+
+def wrap_angle(a):
+    return (a + np.pi) % (2 * np.pi) - np.pi
+
+
+def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfig | None = None,
+        vp: VehicleParams | None = None):
+    cfg = cfg or SimConfig()
+    c = cfg.nmpc
+    vp = vp or VehicleParams()
+    plant = Plant(vp)
+    mpc = SpatialNMPC(c)
+
+    X0, Y0 = track.position(0.0)
+    x = np.array([X0, Y0, track.heading(0.0), cfg.v0, 0.0, 0.0, 0.0])
+    u_prev = np.zeros(2)
+    s_prev, s_total, t = 0.0, 0.0, 0.0
+    lap_times, t_lap_start = [], 0.0
+    s_last_solve = None
+    log = {k: [] for k in ("t", "s", "ey", "epsi", "v", "X", "Y", "a", "delta", "mu_true", "mu_stage0",
+                           "vN_max", "util_f", "util_r", "beta", "ok", "t_solve", "slack_fric",
+                           "slack_track", "slack_term", "a_y_cmd")}
+    pred = []
+    n_fail = 0
+    last_plan, t_plan = None, 0.0
+
+    while s_total < cfg.n_laps * track.L and t < cfg.t_max:
+        s, ey = track.to_frenet(x[0], x[1], s_prev)
+        ds_move = (s - s_prev + track.L / 2) % track.L - track.L / 2
+        s_total += ds_move
+        s_prev = s
+        if s_total >= track.L * (len(lap_times) + 1):
+            lap_times.append(t - t_lap_start)
+            t_lap_start = t
+            if s_total >= cfg.n_laps * track.L:
+                break
+        # course angle (velocity direction), consistent with the kinematic MPC model under sideslip
+        beta = np.arctan2(x[4], max(x[3], 0.1))
+        epsi = float(np.clip(wrap_angle(x[2] + beta - track.heading(s)), -1.1, 1.1))
+        v = float(np.hypot(x[3], x[4]))
+        mu_felt = float(fric.mu(s, t))
+
+        nodes = s + c.ds * np.arange(c.N + 1)
+        mids = nodes[:-1] + c.ds / 2
+        kap = track.kappa(mids)
+        mu_stage = belief.stage_mu(mids, s, t, fric, mu_felt)
+        wl, wr = track.width_left(nodes), track.width_right(nodes)
+
+        vmax2 = np.full(c.N + 1, (2 * c.v_max) ** 2)  # inactive (avoid duplicating the v bound)
+        if c.terminal == "profile":
+            look = nodes[-1] + np.arange(0.0, cfg.lookahead, cfg.lookahead_ds)
+            mu_b = belief.brake_mu(look, s, t, fric, mu_felt) * c.mu_scale
+            vN = terminal_speed(track.kappa(look), mu_b, cfg.lookahead_ds, c.v_max)
+            vmax2[-1] = vN ** 2
+        elif c.terminal == "stop":
+            F = s + belief.d_vis
+            mu_b = float(np.min(belief.brake_mu(nodes, s, t, fric, mu_felt))) * c.mu_scale
+            vmax2 = np.minimum(vmax2, 2 * mu_b * c.g * np.maximum(F - nodes, 0.0))
+            vN = float(np.sqrt(vmax2[-1]))
+        else:
+            vN = c.v_max
+        vmax2 = np.minimum(vmax2, (2 * c.v_max) ** 2)
+
+        shift = 0.0 if s_last_solve is None else ((s - s_last_solve) % track.L) / c.ds
+        res = mpc.solve([ey, epsi, v], kap, mu_stage, wl, wr, u_prev, vmax2, shift=shift)
+        s_last_solve = s
+        if res["ok"]:
+            u = res["u"]
+            last_plan, t_plan = res["U"], t
+        else:  # fallback: next input of the last successful plan, with mild braking
+            n_fail += 1
+            if last_plan is not None:
+                k = min(int(round(v * (t - t_plan) / c.ds)), c.N - 1)
+                u = np.array([min(last_plan[0, k], -0.3 * float(mu_stage[0]) * c.g), last_plan[1, k]])
+            else:
+                u = np.array([-0.3 * float(mu_stage[0]) * c.g, 0.0])
+        pred.append((t, res["X"]))
+
+        F = plant.tire_forces(x, u, mu_felt)
+        log["t"].append(t); log["s"].append(s_total); log["ey"].append(ey); log["epsi"].append(epsi)
+        log["v"].append(v); log["X"].append(x[0]); log["Y"].append(x[1])
+        log["a"].append(u[0]); log["delta"].append(u[1]); log["mu_true"].append(mu_felt)
+        log["mu_stage0"].append(float(mu_stage[0])); log["vN_max"].append(vN)
+        log["util_f"].append(F["f"]["util"]); log["util_r"].append(F["r"]["util"])
+        log["beta"].append(float(np.arctan2(x[4], max(x[3], 1e-3))))
+        log["ok"].append(res["ok"]); log["t_solve"].append(res["t_solve"])
+        log["slack_fric"].append(res["slack"]["fric"]); log["slack_track"].append(res["slack"]["track"])
+        log["slack_term"].append(res["slack"]["term"])
+        log["a_y_cmd"].append(v ** 2 * np.tan(u[1]) / c.L)
+
+        def mu_fn(X, Y, dt_off, _t=t, _s=s):
+            return float(fric.mu(_s, _t + dt_off))  # friction under the car, frozen in s over dt
+
+        x = plant.step(x, u, cfg.dt, mu_fn)
+        u_prev = u
+        t += cfg.dt
+        if cfg.verbose and len(log["t"]) % 20 == 0:
+            print(f"t={t:5.2f} s={s_total:6.2f} v={v:4.2f} ey={ey:+.2f} mu={mu_felt:.2f} "
+                  f"vN={vN:4.2f} ok={res['ok']} {res['t_solve']*1e3:5.1f}ms")
+
+    log = {k: np.asarray(v) for k, v in log.items()}
+    lap_start_times = np.concatenate([[0.0], np.cumsum(lap_times)])[:len(lap_times)]
+    return dict(log=log, pred=pred, lap_times=lap_times, lap_start_times=lap_start_times, metrics=metrics(log, track, lap_times, n_fail, c),
+                finished=s_total >= cfg.n_laps * track.L)
+
+
+def metrics(log, track, lap_times, n_fail, c: NMPCConfig):
+    w = np.minimum(track.width_left(log["s"]), track.width_right(log["s"]))
+    a_cmd = np.hypot(log["a"], log["a_y_cmd"])
+    return dict(
+        lap_time=lap_times[-1] if len(lap_times) >= 2 else np.nan,   # flying lap
+        first_lap_time=lap_times[0] if lap_times else np.nan,
+        n_solver_fail=int(n_fail),
+        mean_solve_ms=float(1e3 * np.mean(log["t_solve"])),
+        max_solve_ms=float(1e3 * np.max(log["t_solve"])),
+        max_cmd_util=float(np.max(a_cmd / (log["mu_true"] * c.g))),       # commanded ||a||_2 / (mu_true g)
+        frac_axle_sat=float(np.mean(np.maximum(log["util_f"], log["util_r"]) > 0.98)),
+        max_abs_beta_deg=float(np.degrees(np.max(np.abs(log["beta"])))),
+        n_track_exit=int(np.sum(np.abs(log["ey"]) > w - 0.155)),            # car edge past the track edge
+        max_abs_ey=float(np.max(np.abs(log["ey"]))),
+    )
