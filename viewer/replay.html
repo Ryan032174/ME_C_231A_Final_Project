@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Racing MPC replay</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Titillium+Web:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        /* VOICE: a race broadcast replay booth, calm and exact
+   IDEA: the TV director's monitor wall: one big live feed, timing cards, a transport bar
+   PICTURE: the 3D replay itself, full width, with the cars' timing cards over it
+   COLOUR and TYPE: asphalt charcoal, kerb red accent, car colours carry identity; Titillium Web
+   LAYOUT: feed on top, transport and camera row under it, notes last; stacks on phones */
+        :root {
+            color-scheme: dark;
+            --bg: #14161a;
+            --panel: #1d2026;
+            --line: #2c3038;
+            --ink: #eef0f3;
+            --mute: #9aa1ab;
+            --red: #d63a2f
+        }
+
+        * {
+            box-sizing: border-box;
+            min-width: 0
+        }
+
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--ink);
+            font: 16px/1.5 "Titillium Web", system-ui, sans-serif;
+            overflow-x: clip
+        }
+
+        .wrap {
+            padding: 0 max(2vw, 12px)
+        }
+
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px 24px;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 0 8px
+        }
+
+        h1 {
+            font-size: clamp(20px, 2.4vw, 30px);
+            line-height: 1.05;
+            margin: 0;
+            font-weight: 700;
+            text-wrap: balance
+        }
+
+        h1 span {
+            color: var(--red)
+        }
+
+        .tabs {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap
+        }
+
+        button,
+        select {
+            font: inherit;
+            color: var(--ink);
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            min-height: 40px;
+            padding: 6px 14px;
+            cursor: pointer
+        }
+
+        button:hover {
+            border-color: #4a505b
+        }
+
+        button:focus-visible,
+        input:focus-visible,
+        select:focus-visible {
+            outline: 2px solid #fff;
+            outline-offset: 2px
+        }
+
+        button[aria-pressed=true] {
+            background: var(--ink);
+            color: var(--bg);
+            border-color: var(--ink)
+        }
+
+        .stage {
+            position: relative;
+            border-radius: 12px;
+            overflow: hidden;
+            background: #000;
+            width: 100%;
+            height: max(320px, calc(100vh - 190px));
+            height: max(320px, calc(100dvh - 190px))
+        }
+
+        .stage canvas {
+            position: absolute;
+            inset: 0;
+            width: 100% !important;
+            height: 100% !important;
+            display: block
+        }
+
+        .cards {
+            position: absolute;
+            left: 12px;
+            top: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            pointer-events: none;
+            max-width: min(340px, 60%)
+        }
+
+        .card {
+            background: rgba(16, 18, 22, .78);
+            backdrop-filter: blur(6px);
+            border-radius: 10px;
+            padding: 10px 12px;
+            border-left: 5px solid var(--c)
+        }
+
+        .card .row {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+            align-items: baseline
+        }
+
+        .card .name {
+            font-weight: 700;
+            font-size: 15px
+        }
+
+        .card .spd {
+            font-size: 28px;
+            font-weight: 700;
+            line-height: 1;
+            font-variant-numeric: tabular-nums
+        }
+
+        .card .spd small {
+            font-size: 13px;
+            font-weight: 400;
+            color: var(--mute)
+        }
+
+        .card .meta {
+            font-size: 13px;
+            color: var(--mute);
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap
+        }
+
+        .bar {
+            height: 5px;
+            background: #333840;
+            border-radius: 3px;
+            margin: 6px 0
+        }
+
+        .bar i {
+            display: block;
+            height: 100%;
+            background: var(--c);
+            border-radius: 3px
+        }
+
+        .fogline {
+            font-size: 13px
+        }
+
+        .fogline.warn {
+            color: #ffb4a8;
+            font-weight: 600
+        }
+
+        .camtag:empty {
+            display: none
+        }
+
+        .camtag {
+            position: absolute;
+            right: 12px;
+            top: 12px;
+            font-size: 13px;
+            background: rgba(16, 18, 22, .7);
+            padding: 4px 10px;
+            border-radius: 6px;
+            color: var(--mute)
+        }
+
+        .transport {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px 14px;
+            align-items: center;
+            padding: 8px 0 0
+        }
+
+        .transport+.transport {
+            padding-bottom: 8px
+        }
+
+        .scrub {
+            flex: 1 1 320px;
+            position: relative;
+            display: flex;
+            align-items: center;
+            gap: 10px
+        }
+
+        .scrub input {
+            flex: 1;
+            accent-color: var(--red);
+            height: 40px
+        }
+
+        .ticks {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 2px;
+            height: 6px;
+            pointer-events: none
+        }
+
+        .ticks b {
+            position: absolute;
+            width: 2px;
+            height: 6px;
+            background: var(--mute)
+        }
+
+        .time {
+            font-variant-numeric: tabular-nums;
+            color: var(--mute);
+            font-size: 14px;
+            white-space: nowrap
+        }
+
+        .group {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            align-items: center
+        }
+
+        .group label {
+            font-size: 13px;
+            color: var(--mute);
+            margin-right: 2px
+        }
+
+        .notes {
+            padding: 4px 0 28px;
+            color: var(--mute);
+            font-size: 14px;
+            max-width: 900px
+        }
+
+        .notes code {
+            font-size: 13px;
+            color: var(--ink)
+        }
+
+        select#scene {
+            max-width: min(460px, 100%)
+        }
+
+        .notes kbd {
+            font: inherit;
+            border: 1px solid var(--line);
+            border-radius: 4px;
+            padding: 0 5px;
+            color: var(--ink)
+        }
+
+        .loading {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            color: var(--mute);
+            font-size: 15px;
+            text-align: center;
+            padding: 20px;
+            border: 2px dashed transparent;
+            border-radius: 12px
+        }
+
+        .loading.over,
+        .stage.over .loading {
+            border-color: var(--red);
+            color: var(--ink)
+        }
+
+        .loading code {
+            font-size: 13px;
+            color: var(--ink)
+        }
+
+        .pick {
+            display: inline-flex;
+            align-items: center;
+            min-height: 40px;
+            padding: 6px 14px;
+            border: 1px dashed #4a505b;
+            border-radius: 8px;
+            cursor: pointer;
+            color: var(--mute)
+        }
+
+        .pick:focus-within {
+            outline: 2px solid #fff;
+            outline-offset: 2px
+        }
+
+        .pick input {
+            position: absolute;
+            opacity: 0;
+            width: 1px;
+            height: 1px
+        }
+
+        #tabs {
+            display: contents
+        }
+
+        @media(max-width:600px) {
+            .stage {
+                height: 62vh;
+                height: 62dvh
+            }
+
+            .camtag {
+                display: none
+            }
+
+            .card {
+                padding: 6px 9px
+            }
+
+            .fogline {
+                font-size: 12px
+            }
+
+            .card .spd {
+                font-size: 22px
+            }
+
+            .cards {
+                max-width: 75%
+            }
+        }
+    </style>
+    <script src="../results/replays/index.js"></script>
+    <script
+        type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+
+<body>
+    <div class="wrap">
+        <header>
+            <h1>Racing MPC, <span>from the driver's seat</span></h1>
+            <div class="tabs">
+                <select id="scene" aria-label="Scene">
+                    <option value="">Choose a scene…</option>
+                </select>
+                <label class="pick">Add replay file<input id="files" type="file" accept=".json,application/json"
+                        multiple></label>
+            </div>
+        </header>
+        <div class="stage" id="stage">
+            <div class="loading" id="loading">
+                <div id="loadmsg">Loading…</div>
+            </div>
+            <div class="cards" id="cards"></div>
+            <div class="camtag" id="camtag"></div>
+        </div>
+        <div class="transport">
+            <button id="play" aria-label="Play or pause">Pause</button>
+            <div class="scrub"><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Replay time">
+                <div class="ticks" id="ticks"></div><span class="time" id="time">0.0 s</span>
+            </div>
+            <div class="group"><label for="rate">Speed</label><select id="rate">
+                    <option value="0.25">¼×</option>
+                    <option value="0.5">½×</option>
+                    <option value="1" selected>1×</option>
+                    <option value="2">2×</option>
+                </select></div>
+        </div>
+        <div class="transport">
+            <div class="group" role="group" aria-label="Camera" id="cams"></div>
+            <div class="group" role="group" aria-label="Follow" id="follow"></div>
+        </div>
+        <p class="notes">A replay of logged closed-loop runs: positions, heading, sideslip, steering and the MPC's
+            planned path (orange; faded and dashed where it plans into the fog) come straight from the logs. Road
+            shading follows the true friction at each moment, so the rain band moves. In the cockpit and chase views the
+            fog is the controller's visibility distance; outside views drop the fog and draw that distance as a ring
+            around the car. Body pitch and roll come from the logged accelerations, exaggerated about 2×; trees and
+            grandstands are decoration. Scenes come from <code>python scripts/export_replay.py --all</code>, which
+            groups every <code>results/run_*.npz</code> by track, terminal set, visibility and rain, one car per
+            information level; rerun it after new runs and refresh. A single exported <code>.json</code> can also be
+            added by hand. Open this file straight from disk; three.js loads from a CDN, so the browser needs internet
+            access. Keys: <kbd>space</kbd> play, <kbd>←</kbd><kbd>→</kbd> ±1 s, <kbd>1</kbd>–<kbd>5</kbd> cameras,
+            <kbd>F</kbd> switch car.</p>
+    </div>
+
+    <script type="module">
+        import * as THREE from "three";
+        import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+        {
+            const $ = id => document.getElementById(id);
+            const stage = $("stage");
+            const renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.0;
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            stage.prepend(renderer.domElement);
+            const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.03, 600);
+            const controls = new OrbitControls(camera, renderer.domElement);
+            controls.enabled = false;
+            controls.maxPolarAngle = Math.PI * 0.49;
+
+            const CAMS = [["cockpit", "Cockpit"], ["chase", "Chase"], ["tv", "Trackside TV"], ["heli", "Helicopter"], ["free", "Free orbit"]];
+            let camMode = "cockpit", follow = 0, playing = true, rate = 1, T = 0, tEnd = 1;
+            let world = null, sceneName = null;
+            const cache = {};
+
+            /* ---------- small helpers ---------- */
+            const V = (x, h, y) => new THREE.Vector3(x, h, -y);
+            const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+            const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+            function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+            function canvasTex(w, h, draw, rep) {
+                const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h);
+                const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+                if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); }
+                t.anisotropy = 8; return t;
+            }
+
+            /* ---------- sky ---------- */
+            function skyMaterial(top, low) {
+                return new THREE.ShaderMaterial({
+                    side: THREE.BackSide, depthWrite: false, fog: false,
+                    uniforms: { top: { value: new THREE.Color(top) }, low: { value: new THREE.Color(low) }, fogc: { value: new THREE.Color("#d9dde2") }, fogMix: { value: 0 } },
+                    vertexShader: "varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
+                    fragmentShader: "uniform vec3 top,low,fogc; uniform float fogMix; varying vec3 vP; void main(){ float h = clamp(vP.y*2.2,0.0,1.0); vec3 c = mix(low, top, pow(h,0.7)); if(vP.y<0.0) c = low*0.9; gl_FragColor = vec4(mix(c,fogc,fogMix),1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}"
+                });
+            }
+
+            /* ---------- car: a 1/10-scale open-wheel racer on F1TENTH dimensions (0.33 m wheelbase, 0.31 m wide) ---------- */
+            function makeCar(color) {
+                const g = new THREE.Group(), body = new THREE.Group();
+                g.add(body);
+                const paint = new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.12 });
+                const carbonTex = canvasTex(64, 64, (c, w, h) => { for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { c.fillStyle = (i + j) % 2 ? "#26292e" : "#1a1c20"; c.fillRect(i * 8, j * 8, 8, 8); } }, 6);
+                const carbon = new THREE.MeshStandardMaterial({ color: "#ffffff", map: carbonTex, roughness: 0.45, metalness: 0.2 });
+                const black = new THREE.MeshStandardMaterial({ color: "#111214", roughness: 0.7 });
+                const alu = new THREE.MeshStandardMaterial({ color: "#c9ced6", roughness: 0.25, metalness: 0.9 });
+                const tyreM = new THREE.MeshStandardMaterial({ color: "#151515", roughness: 0.95 });
+                const add = (geo, mat, x, y, z, parent = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
+                const extrude = (pts, depth, bevel) => {
+                    const sh = new THREE.Shape(); pts.forEach(([x, z], i) => i ? sh.lineTo(x, z) : sh.moveTo(x, z));
+                    const geo = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 4, curveSegments: 8 });
+                    geo.rotateX(Math.PI / 2); return geo;       // shape lies in the ground plane, extruded downward
+                };
+                // floor, then the painted tub: wide at the sidepods, tapering to a narrow nose
+                const half = [[-0.25, 0.075], [-0.12, 0.095], [-0.02, 0.1], [0.06, 0.06], [0.2, 0.03], [0.27, 0.018]];
+                const outline = half.concat(half.slice().reverse().map(([x, z]) => [x, -z]));
+                add(extrude(outline.map(([x, z]) => [x, z * 1.12]), 0.006, 0.002), carbon, 0, 0.042, 0);
+                add(extrude(outline, 0.03, 0.012), paint, 0, 0.088, 0);
+                // engine cover rising behind the cockpit, and a cockpit opening
+                const cover = add(new THREE.CapsuleGeometry(0.045, 0.16, 6, 16), paint, -0.1, 0.095, 0);
+                cover.rotation.z = Math.PI / 2; cover.scale.set(0.75, 1, 1.05);
+                add(new THREE.BoxGeometry(0.07, 0.012, 0.06), black, 0.03, 0.101, 0);
+                // electronics deck: compute board with heatsink fins
+                add(new THREE.BoxGeometry(0.09, 0.008, 0.075), new THREE.MeshStandardMaterial({ color: "#1f5a3a", roughness: 0.6 }), -0.07, 0.142, 0);
+                for (let k = 0; k < 7; k++) add(new THREE.BoxGeometry(0.06, 0.018, 0.003), alu, -0.07, 0.155, -0.03 + k * 0.01);
+                // lidar: black base, orange window, black cap
+                add(new THREE.CylinderGeometry(0.03, 0.032, 0.022, 28), black, 0.115, 0.118, 0);
+                add(new THREE.CylinderGeometry(0.027, 0.027, 0.016, 28), new THREE.MeshStandardMaterial({ color: "#f07a1e", roughness: 0.3, emissive: "#401800" }), 0.115, 0.137, 0);
+                add(new THREE.CylinderGeometry(0.028, 0.028, 0.008, 28), black, 0.115, 0.149, 0);
+                // front wing: main plane, flap and painted endplates
+                add(new THREE.BoxGeometry(0.06, 0.006, 0.3), carbon, 0.285, 0.034, 0);
+                const flap = add(new THREE.BoxGeometry(0.035, 0.005, 0.27), paint, 0.262, 0.045, 0); flap.rotation.z = 0.35;
+                for (const z of [0.15, -0.15]) add(new THREE.BoxGeometry(0.075, 0.03, 0.004), paint, 0.28, 0.045, z);
+                // rear wing on two pylons
+                for (const z of [0.03, -0.03]) add(new THREE.BoxGeometry(0.012, 0.09, 0.006), carbon, -0.27, 0.14, z);
+                const rw = add(new THREE.BoxGeometry(0.06, 0.007, 0.24), carbon, -0.28, 0.19, 0); rw.rotation.z = -0.12;
+                const rf = add(new THREE.BoxGeometry(0.03, 0.006, 0.24), paint, -0.25, 0.205, 0); rf.rotation.z = -0.5;
+                for (const z of [0.122, -0.122]) add(new THREE.BoxGeometry(0.09, 0.06, 0.004), paint, -0.27, 0.185, z);
+                // wheels: tyre with rounded shoulders, five-spoke rim, suspension arms to the tub
+                const wheels = [], spinners = [];
+                const tyreGeo = new THREE.LatheGeometry([[0.03, -0.022], [0.046, -0.022], [0.05, -0.016], [0.051, 0], [0.05, 0.016], [0.046, 0.022], [0.03, 0.022]].map(([r, y]) => new THREE.Vector2(r, y)), 28);
+                for (const [x, z, front] of [[0.165, 0.13, 1], [0.165, -0.13, 1], [-0.165, 0.135, 0], [-0.165, -0.135, 0]]) {
+                    const pivot = new THREE.Group(); pivot.position.set(x, 0.05, z); g.add(pivot);
+                    const spin = new THREE.Group(); pivot.add(spin); spinners.push(spin);
+                    const axle = new THREE.Group(); axle.rotation.x = Math.PI / 2; spin.add(axle);
+                    const t = new THREE.Mesh(tyreGeo, tyreM); t.castShadow = true; axle.add(t);
+                    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.031, 0.04, 24, 1, true), alu); axle.add(rim);
+                    const face = Math.sign(z) * 0.019;
+                    for (let k = 0; k < 5; k++) {
+                        const sp = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.004, 0.058), alu);
+                        sp.position.y = face; sp.rotation.y = k * Math.PI * 2 / 5; axle.add(sp);
+                    }
+                    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.006, 12), new THREE.MeshStandardMaterial({ color: color, roughness: 0.4 }));
+                    hub.position.y = face * 1.05; axle.add(hub);
+                    for (const dy of [0.012, -0.008]) {     // upper and lower wishbones
+                        const len = Math.abs(z) - 0.06, arm = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, len, 6), black);
+                        arm.rotation.x = Math.PI / 2; arm.position.set(x, 0.05 + dy, Math.sign(z) * (0.06 + len / 2)); g.add(arm);
+                    }
+                    if (front) wheels.push(pivot);
+                }
+                const eye = new THREE.Object3D(); eye.position.set(0.19, 0.16, 0); eye.rotation.order = "YXZ"; eye.rotation.set(-0.12, -Math.PI / 2, 0); body.add(eye);
+                const ring = new THREE.Mesh(new THREE.RingGeometry(0.97, 1, 96), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.55, fog: false }));
+                ring.rotation.x = -Math.PI / 2; ring.position.y = 0.012; ring.visible = false;
+                return { g, body, wheels, spinners, eye, paint, ring };
+            }
+
+            /* ---------- world ---------- */
+            function build(data) {
+                const scene = new THREE.Scene();
+                const rain = data.rain, tr = data.track, n = tr.s.length;
+                const overcast = rain;
+                const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), skyMaterial(overcast ? "#8fa2b4" : "#5f95cf", overcast ? "#d7dde3" : "#e3ebf2"));
+                scene.add(sky);
+                const pm = new THREE.PMREMGenerator(renderer);
+                const envScene = new THREE.Scene(); envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), skyMaterial(overcast ? "#9fb0c0" : "#6fa3d8", "#e8eef3")));
+                scene.environment = pm.fromScene(envScene, 0.02).texture;
+                scene.add(new THREE.HemisphereLight("#dfe9f3", "#4a5a3a", overcast ? 1.1 : 0.7));
+                const sun = new THREE.DirectionalLight("#fff4e2", overcast ? 0.9 : 2.2);
+                sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+                Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 40 });
+                sun.shadow.bias = -0.0005;
+                scene.add(sun, sun.target);
+
+                // bounds
+                let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+                for (let i = 0; i < n; i++) { x0 = Math.min(x0, tr.x[i]); x1 = Math.max(x1, tr.x[i]); y0 = Math.min(y0, tr.y[i]); y1 = Math.max(y1, tr.y[i]); }
+                const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, span = Math.max(x1 - x0, y1 - y0) + 80;
+
+                // grass
+                const grassTex = canvasTex(256, 256, (c, w, h) => {
+                    c.fillStyle = "#6f8d52"; c.fillRect(0, 0, w, h); const r = rng(5);
+                    for (let k = 0; k < 4000; k++) { c.fillStyle = `rgba(${40 + r() * 60},${80 + r() * 70},${30 + r() * 40},0.35)`; c.fillRect(r() * w, r() * h, 2, 2); }
+                }, span / 4);
+                const grass = new THREE.Mesh(new THREE.PlaneGeometry(span * 2, span * 2), new THREE.MeshStandardMaterial({ map: grassTex, roughness: 1 }));
+                grass.rotation.x = -Math.PI / 2; grass.position.set(cx, 0, -cy); grass.receiveShadow = true; scene.add(grass);
+
+                // road ribbon (indexed, colours from friction) and wet gloss overlay
+                const KERB = 0.12;
+                const Lp = [], Rp = [], Li = [], Ri = [];
+                for (let i = 0; i < n; i++) {
+                    const lx = tr.lx[i], ly = tr.ly[i], rx = tr.rx[i], ry = tr.ry[i];
+                    const w = Math.hypot(lx - rx, ly - ry), f = KERB / Math.max(w, 1e-6);
+                    Lp.push([lx, ly]); Rp.push([rx, ry]);
+                    Li.push([lx + (rx - lx) * f, ly + (ry - ly) * f]); Ri.push([rx + (lx - rx) * f, ry + (ly - ry) * f]);
+                }
+                function ribbon(A, B, h, alpha) {
+                    const pos = new Float32Array(n * 6), col = new Float32Array(n * 2 * (alpha ? 4 : 3)), uv = new Float32Array(n * 4), idx = [];
+                    for (let i = 0; i < n; i++) {
+                        pos.set([A[i][0], h, -A[i][1], B[i][0], h, -B[i][1]], i * 6);
+                        uv.set([0, tr.s[i] / 2, 1, tr.s[i] / 2], i * 4);
+                        const j = (i + 1) % n; idx.push(2 * i, 2 * i + 1, 2 * j, 2 * i + 1, 2 * j + 1, 2 * j);
+                    }
+                    const g = new THREE.BufferGeometry();
+                    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+                    g.setAttribute("color", new THREE.BufferAttribute(col, alpha ? 4 : 3));
+                    g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+                    g.setIndex(idx); g.computeVertexNormals();
+                    g.attributes.normal.array.fill(0); for (let k = 1; k < g.attributes.normal.array.length; k += 3) g.attributes.normal.array[k] = 1;
+                    return g;
+                }
+                const asphaltTex = canvasTex(256, 256, (c, w, h) => {
+                    c.fillStyle = "#808080"; c.fillRect(0, 0, w, h); const r = rng(11);
+                    for (let k = 0; k < 9000; k++) { const v = 90 + r() * 80; c.fillStyle = `rgba(${v},${v},${v},0.25)`; c.fillRect(r() * w, r() * h, 1.5, 1.5); }
+                    c.fillStyle = "rgba(30,30,30,0.18)"; for (let k = 0; k < 14; k++) c.fillRect(r() * w, 0, 3 + r() * 6, h);
+                });
+                asphaltTex.wrapS = asphaltTex.wrapT = THREE.RepeatWrapping; asphaltTex.repeat.set(1, 1);
+                const roadGeo = ribbon(Ri, Li, 0.004, false);
+                const road = new THREE.Mesh(roadGeo, new THREE.MeshStandardMaterial({ vertexColors: true, map: asphaltTex, roughness: 0.92, side: THREE.DoubleSide }));
+                road.receiveShadow = true; scene.add(road);
+                const wetGeo = ribbon(Ri, Li, 0.006, true);
+                const wet = new THREE.Mesh(wetGeo, new THREE.MeshPhysicalMaterial({ vertexColors: true, transparent: true, roughness: 0.06, metalness: 0, color: "#1c232b", envMapIntensity: 1.6, depthWrite: false, side: THREE.DoubleSide }));
+                wet.receiveShadow = true; scene.add(wet);
+
+                // kerbs (non-indexed so every block has its own colour)
+                function kerb(A, B) {
+                    const pos = [], col = [];
+                    for (let i = 0; i < n; i++) {
+                        const j = (i + 1) % n, red = Math.floor(tr.s[i] / 0.5) % 2 === 0;
+                        const c = red ? [0.78, 0.17, 0.14] : [0.95, 0.95, 0.95];
+                        const p = [A[i], B[i], A[j], B[i], B[j], A[j]];
+                        for (const q of p) { pos.push(q[0], 0.012, -q[1]); col.push(...c); }
+                    }
+                    const g = new THREE.BufferGeometry();
+                    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+                    g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+                    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide }));
+                    m.receiveShadow = true; scene.add(m);
+                }
+                kerb(Lp, Li); kerb(Ri, Rp);
+
+                // start line
+                const chk = canvasTex(64, 16, (c, w, h) => { for (let a = 0; a < 16; a++) for (let b = 0; b < 4; b++) { c.fillStyle = (a + b) % 2 ? "#111" : "#f4f4f4"; c.fillRect(a * 4, b * 4, 4, 4); } });
+                const sl = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.25), new THREE.MeshStandardMaterial({ map: chk, roughness: 0.7 }));
+                const a0 = V(tr.lx[0], 0.014, tr.ly[0]), b0 = V(tr.rx[0], 0.014, tr.ry[0]);
+                sl.position.copy(a0).add(b0).multiplyScalar(0.5); sl.scale.x = a0.distanceTo(b0);
+                sl.rotation.x = -Math.PI / 2; sl.rotation.z = Math.atan2(-(b0.z - a0.z), b0.x - a0.x); scene.add(sl);
+
+                // trees and grandstands, kept clear of the track
+                const cl = []; for (let i = 0; i < n; i += 3) cl.push([tr.x[i], tr.y[i]]);
+                const dmin = (x, y) => { let d = 1e9; for (const p of cl) d = Math.min(d, (p[0] - x) ** 2 + (p[1] - y) ** 2); return Math.sqrt(d); };
+                const r = rng(42), spots = [];
+                const want = Math.round(span * 4);
+                for (let k = 0; k < want * 4 && spots.length < want; k++) {
+                    const x = cx + (r() - 0.5) * (span - 20), y = cy + (r() - 0.5) * (span - 20), d = dmin(x, y);
+                    if (d > 3.2 && (d < 14 || r() < 0.25)) spots.push([x, y, 0.7 + r() * 0.9]);
+                }
+                const leaf = new THREE.InstancedMesh(new THREE.ConeGeometry(0.55, 1.6, 7), new THREE.MeshStandardMaterial({ color: "#3f5f33", roughness: 0.9 }), spots.length);
+                const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.09, 0.6, 6), new THREE.MeshStandardMaterial({ color: "#5a4632" }), spots.length);
+                const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3();
+                spots.forEach(([x, y, k], i) => {
+                    S.set(k, k, k); M.compose(V(x, 0.3 * k + 0.8 * k, y), Q, S); leaf.setMatrixAt(i, M);
+                    M.compose(V(x, 0.3 * k, y), Q, S); trunk.setMatrixAt(i, M);
+                    leaf.setColorAt(i, new THREE.Color().setHSL(0.27 + r() * 0.06, 0.35, 0.22 + r() * 0.1));
+                });
+                leaf.castShadow = trunk.castShadow = true; scene.add(leaf, trunk);
+                const scenery = [leaf, trunk];
+                const standMat = new THREE.MeshStandardMaterial({ color: "#c9ccd1", roughness: 0.8 }), roofMat = new THREE.MeshStandardMaterial({ color: "#b8312a", roughness: 0.6 });
+                const tvSpots = [];
+                for (let q = 0; q < 8; q++) {
+                    const i = Math.floor((q + 0.3) * n / 8), j = (i + 2) % n;
+                    const hx = tr.x[j] - tr.x[i], hy = tr.y[j] - tr.y[i], hl = Math.hypot(hx, hy) || 1;
+                    const nx = -hy / hl, ny = hx / hl;
+                    for (const side of [1, -1]) {
+                        const px = tr.x[i] + side * nx * 3.4, py = tr.y[i] + side * ny * 3.4;
+                        if (dmin(px, py) > 2.6) { tvSpots.push(V(px, 1.6, py)); break; }
+                    }
+                    if (q % 4 === 0) {
+                        const px = tr.x[i] + nx * 6, py = tr.y[i] + ny * 6;
+                        if (dmin(px, py) > 4.5) {
+                            const st = new THREE.Group();
+                            for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(6, 0.4, 0.8), standMat); b.position.set(0, 0.2 + k * 0.4, k * 0.8); b.castShadow = true; st.add(b); }
+                            const roof = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.1, 3.6), roofMat); roof.position.set(0, 2.6, 1.2); st.add(roof);
+                            st.position.copy(V(px, 0, py)); st.rotation.y = Math.atan2(hy, hx); scene.add(st); scenery.push(st);
+                        }
+                    }
+                }
+
+                // friction grid
+                const raw = atob(data.mu_grid.b64), grid = new Uint8Array(raw.length);
+                for (let k = 0; k < raw.length; k++) grid[k] = raw.charCodeAt(k);
+                const G = data.mu_grid;
+                function muRow(t, out) {
+                    const f = clamp(t / G.dt, 0, G.nt - 1), a = Math.floor(f), b = Math.min(a + 1, G.nt - 1), w = f - a;
+                    for (let i = 0; i < G.ns; i++) out[i] = ((1 - w) * grid[a * G.ns + i] + w * grid[b * G.ns + i]) / 100;
+                }
+
+                // rain
+                const NR = 2500, rp = new Float32Array(NR * 6), rr = rng(9);
+                for (let k = 0; k < NR; k++) { const x = (rr() - 0.5) * 14, y = rr() * 7, z = (rr() - 0.5) * 14; rp.set([x, y, z, x - 0.02, y - 0.22, z], k * 6); }
+                const rainGeo = new THREE.BufferGeometry(); rainGeo.setAttribute("position", new THREE.BufferAttribute(rp, 3));
+                const rainLines = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: "#dfe7ef", transparent: true, opacity: 0 }));
+                rainLines.frustumCulled = false; scene.add(rainLines);
+
+                // cars and plans
+                const cars = data.runs.map(run => {
+                    const c = makeCar(run.color); scene.add(c.g); c.ring.scale.setScalar(run.d_vis); scene.add(c.ring);
+                    const mk = (op) => {
+                        const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(run.predN * 18), 3));
+                        const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: "#ff7a2f", transparent: op < 1, opacity: op, depthWrite: false }));
+                        m.frustumCulled = false; return m;
+                    };
+                    c.planIn = mk(1); c.planOut = mk(0.45); scene.add(c.planIn, c.planOut);
+                    c.run = run; return c;
+                });
+                return { scene, sky, sun, road, wet, roadGeo, wetGeo, muRow, mu: new Float32Array(G.ns), cars, rainLines, data, tvSpots, span, cx, cy, scenery };
+            }
+
+            /* ---------- per-frame state ---------- */
+            function sample(run, t) {
+                const ts = run.t; let lo = 0, hi = ts.length - 1;
+                if (t <= ts[0]) hi = 0; else if (t >= ts[hi]) lo = hi; else { while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ts[m] <= t) lo = m; else hi = m; } }
+                const w = hi > lo ? (t - ts[lo]) / (ts[hi] - ts[lo]) : 0, L = (k) => run[k][lo] + w * (run[k][hi] - run[k][lo]);
+                return { i: lo, X: L("X"), Y: L("Y"), yaw: L("yaw"), v: L("v"), delta: L("delta"), pitch: L("pitch"), roll: L("roll"), mu: L("mu"), s: L("s"), beta: L("beta"), done: t > ts[ts.length - 1] + 0.05 };
+            }
+            function planMesh(mesh, pts, from, to, dashed) {
+                const arr = mesh.geometry.attributes.position.array; let n = 0;
+                for (let k = from; k < to; k++) {
+                    if (dashed && k % 2) continue;
+                    const a = pts[k], b = pts[k + 1]; if (!a || !b) continue;
+                    const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l * 0.013, ny = dx / l * 0.013;
+                    const q = [a[0] + nx, a[1] + ny, a[0] - nx, a[1] - ny, b[0] + nx, b[1] + ny, b[0] - nx, b[1] - ny];
+                    for (const j of [0, 1, 2, 1, 3, 2]) { arr[n++] = q[2 * j]; arr[n++] = 0.02; arr[n++] = -q[2 * j + 1]; }
+                }
+                mesh.geometry.setDrawRange(0, n / 3);
+                mesh.geometry.attributes.position.needsUpdate = true;
+            }
+
+            const wetCol = new THREE.Color("#3a414b"), dryCol = new THREE.Color("#9a9ca0");
+            let lastRow = -1, hudTick = 0;
+            function update(dt) {
+                const W = world, d = W.data;
+                // road surface from the true friction now
+                const row = Math.round(T * 8);
+                if (row !== lastRow) {
+                    lastRow = row; W.muRow(T, W.mu);
+                    const rc = W.roadGeo.attributes.color.array, wc = W.wetGeo.attributes.color.array;
+                    for (let i = 0; i < W.mu.length; i++) {
+                        const wv = clamp((d.mu_dry - W.mu[i]) / 0.5, 0, 1), c = dryCol.clone().lerp(wetCol, wv);
+                        rc.set([c.r, c.g, c.b, c.r, c.g, c.b], i * 6);
+                        wc.set([1, 1, 1, wv * 0.85, 1, 1, 1, wv * 0.85], i * 8);
+                    }
+                    W.roadGeo.attributes.color.needsUpdate = W.wetGeo.attributes.color.needsUpdate = true;
+                }
+                let followState = null;
+                W.cars.forEach((c, k) => {
+                    const run = c.run, st = sample(run, T);
+                    c.state = st;
+                    c.g.position.copy(V(st.X, 0, st.Y)); c.g.rotation.y = st.yaw;
+                    c.body.rotation.order = "XZY"; c.body.rotation.z = -st.pitch; c.body.rotation.x = -st.roll;
+                    c.wheels.forEach(w => w.rotation.y = st.delta);
+                    c.spinners.forEach(w => w.rotation.z = -st.s / 0.05);
+                    c.ring.position.set(c.g.position.x, 0.012, c.g.position.z);
+                    c.ring.visible = run.d_vis < 100 && !["cockpit", "chase"].includes(camMode) && k === follow;
+                    const isF = k === follow;
+                    const ghost = !isF && W.cars.length > 1;
+                    if (c.paint.transparent !== ghost) { c.paint.transparent = ghost; c.paint.needsUpdate = true; }
+                    c.paint.opacity = ghost ? 0.5 : 1;
+                    // planned path
+                    const N = run.predN, base = st.i * 2 * N, pts = [];
+                    for (let j = 0; j < N; j++) { const x = run.pred[base + j], y = run.pred[base + N + j]; pts.push(x === 0 && y === 0 ? null : [x, y]); }
+                    const cut = run.d_vis < 100 ? Math.min(N - 1, Math.round(run.d_vis / run.ds)) : N - 1;
+                    planMesh(c.planIn, pts, 0, cut, false); planMesh(c.planOut, pts, cut, N - 1, true);
+                    c.planIn.visible = c.planOut.visible = isF || W.cars.length === 1 || camMode !== "cockpit";
+                    if (isF) followState = st;
+                });
+                const car = W.cars[follow], st = followState, run = car.run;
+                // rain and fog
+                const rainAmt = d.rain ? clamp((0.9 * d.mu_dry - st.mu) / 0.3, 0, 1) : 0;
+                W.rainLines.material.opacity = 0.55 * rainAmt;
+                const rp = W.rainLines.geometry.attributes.position.array, fall = 9 * dt;
+                for (let k = 0; k < rp.length; k += 6) { rp[k + 1] -= fall; rp[k + 4] -= fall; if (rp[k + 1] < 0) { rp[k + 1] += 7; rp[k + 4] += 7; } }
+                W.rainLines.geometry.attributes.position.needsUpdate = true;
+                W.rainLines.position.set(camera.position.x, 0, camera.position.z);
+                const fogOn = run.d_vis < 100 && (camMode === "cockpit" || camMode === "chase");
+                if (fogOn) { W.scene.fog = W.scene.fog || new THREE.Fog("#d9dde2", 1, 2); W.scene.fog.near = 0.5 * run.d_vis; W.scene.fog.far = 1.3 * run.d_vis + (camMode === "chase" ? 1.2 : 0); }
+                else W.scene.fog = null;
+                W.sky.material.uniforms.fogMix.value = fogOn ? 1 : 0;
+                W.scenery.forEach(o => o.visible = !fogOn);   // all of it sits beyond the fog anyway
+                // sun shadow follows the car
+                const p = car.g.position;
+                W.sun.position.set(p.x + 8, 14, p.z + 5); W.sun.target.position.copy(p);
+                // camera
+                placeCamera(dt, car, st);
+                const now = performance.now(); if (now - hudTick > 100) { hudTick = now; hud(); }
+            }
+
+            const tmp = new THREE.Vector3(), look = new THREE.Vector3();
+            let camInit = true;
+            function placeCamera(dt, car, st) {
+                const p = car.g.position, fwd = new THREE.Vector3(Math.cos(st.yaw), 0, -Math.sin(st.yaw));
+                const k = 1 - Math.exp(-dt * 10);
+                if (camMode === "cockpit") {
+                    if (camera.parent !== car.eye) { car.eye.add(camera); camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0); }
+                    camera.fov = 68;
+                } else {
+                    if (camera.parent !== null && camera.parent !== world.scene) world.scene.attach(camera);
+                    if (camera.parent === null) world.scene.add(camera);
+                    if (camMode === "chase") {
+                        tmp.copy(p).addScaledVector(fwd, -1.2).setY(0.45);
+                        camInit ? camera.position.copy(tmp) : camera.position.lerp(tmp, k);
+                        look.copy(p).addScaledVector(fwd, 1.2).setY(0.1); camera.lookAt(look); camera.fov = 62;
+                    } else if (camMode === "heli") {
+                        tmp.copy(p).addScaledVector(fwd, -7).setY(9);
+                        camInit ? camera.position.copy(tmp) : camera.position.lerp(tmp, k * 0.6);
+                        camera.lookAt(p); camera.fov = 45;
+                    } else if (camMode === "tv") {
+                        let best = world.tvSpots[0], bd = 1e9;
+                        for (const s of world.tvSpots) { const dd = s.distanceTo(p); if (dd < bd) { bd = dd; best = s; } }
+                        camera.position.copy(best); camera.lookAt(p.x, 0.1, p.z);
+                        camera.fov = clamp(2 * Math.atan(1.0 / Math.max(bd, 0.5)) * 180 / Math.PI, 6, 55);
+                    } else if (camMode === "free") {
+                        controls.target.lerp(p, camInit ? 1 : k);
+                        if (camInit) camera.position.copy(p).add(new THREE.Vector3(3, 2.5, 3));
+                        camera.fov = 50; controls.update();
+                    }
+                }
+                camInit = false;
+                camera.updateProjectionMatrix();
+            }
+
+            /* ---------- HUD ---------- */
+            let cardRefs = [];
+            function buildCards() {
+                const box = $("cards"); box.textContent = "";
+                cardRefs = world.cars.map(c => {
+                    const el = document.createElement("div"); el.className = "card"; el.style.setProperty("--c", c.run.color);
+                    el.innerHTML = '<div class="row"><span class="name"></span><span class="meta lap"></span></div><div class="row"><span class="spd"><b></b> <small>m/s</small></span><span class="meta mu"></span></div><div class="bar"><i></i></div><div class="fogline"></div>';
+                    box.append(el);
+                    const q = sel => el.querySelector(sel);
+                    return { name: q(".name"), lap: q(".lap"), spd: q(".spd b"), mu: q(".mu"), bar: q(".bar i"), fog: q(".fogline") };
+                });
+            }
+            function hud() {
+                const W = world;
+                W.cars.forEach((c, k) => {
+                    const r = cardRefs[k], run = c.run, st = c.state, laps = run.lap_times; let lap = 1, t0 = 0;
+                    for (const lt of laps) { if (T >= t0 + lt) { t0 += lt; lap++; } else break; }
+                    const tEndRun = run.t[run.t.length - 1];
+                    r.name.textContent = run.name + (k === follow && W.cars.length > 1 ? " · camera" : "");
+                    r.lap.textContent = run.dnf && T > tEndRun ? `DNF · ${run.dnf}` : laps.length && lap > laps.length ? `finished · last lap ${laps[laps.length - 1].toFixed(2)} s` : `lap ${lap} · ${(T - t0).toFixed(2)} s`;
+                    r.spd.textContent = st.v.toFixed(1);
+                    r.mu.textContent = `μ under car ${st.mu.toFixed(2)}`;
+                    r.bar.style.width = `${clamp(st.v / 10, 0, 1) * 100}%`;
+                    if (run.fog_assumed.length) {
+                        const a = run.fog_assumed[st.i], b = run.fog_actual[st.i];
+                        r.fog.textContent = `2 m into the fog: MPC assumes ${a.toFixed(2)}, road is ${b.toFixed(2)}`;
+                        r.fog.classList.toggle("warn", a > b + 0.02);
+                    } else r.fog.textContent = "";
+                });
+                $("time").textContent = `${T.toFixed(1)} s`;
+                if (document.activeElement !== $("scrub")) $("scrub").value = Math.round(T / tEnd * 1000);
+                const run = W.cars[follow].run;
+                $("camtag").textContent = `${CAMS.find(c => c[0] === camMode)[1]} · visibility ${run.d_vis < 100 ? run.d_vis + " m" : "full"}`;
+            }
+
+            /* ---------- controls ---------- */
+            $("cams").innerHTML = '<label>Camera</label>' + CAMS.map(([k, l], i) => `<button data-cam="${k}" title="key ${i + 1}">${l}</button>`).join("");
+            function setCam(m) {
+                camMode = m; camInit = true; controls.enabled = m === "free";
+                document.querySelectorAll("[data-cam]").forEach(b => b.setAttribute("aria-pressed", b.dataset.cam === m));
+            }
+            function renderFollow() {
+                const cars = world.cars;
+                $("follow").innerHTML = cars.length > 1 ? '<label>Follow</label>' + cars.map((c, k) => `<button data-follow="${k}" aria-pressed="${k === follow}">${esc(c.run.name)}</button>`).join("") : "";
+            }
+            document.addEventListener("click", e => {
+                const b = e.target.closest("button"); if (!b) return;
+                if (b.dataset.cam) setCam(b.dataset.cam);
+                if (b.dataset.follow) { follow = +b.dataset.follow; camInit = true; renderFollow(); }
+            });
+            $("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; };
+            $("rate").onchange = e => rate = +e.target.value;
+            $("scrub").oninput = e => { T = e.target.value / 1000 * tEnd; camInit = true; };
+            addEventListener("keydown", e => {
+                if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+                if (e.code === "Space") { e.preventDefault(); $("play").click(); }
+                if (e.key === "ArrowRight") T = Math.min(tEnd, T + 1);
+                if (e.key === "ArrowLeft") T = Math.max(0, T - 1);
+                if (/^[1-5]$/.test(e.key)) setCam(CAMS[+e.key - 1][0]);
+                if ((e.key === "f" || e.key === "F") && world && world.cars.length > 1) { follow = (follow + 1) % world.cars.length; camInit = true; renderFollow(); }
+            });
+
+            /* ---------- scenes ---------- */
+            const FORMAT = "racing-mpc-replay", MAX_MB = 80;
+            const scenes = {};                        // key -> validated data
+            const sources = {};                       // key -> "index" | "file"
+            function validate(d) {
+                const E = [], num = a => Array.isArray(a) && a.every(Number.isFinite);
+                if (!d || typeof d !== "object" || Array.isArray(d)) return "not a JSON object";
+                if (d.format !== FORMAT) return "not a replay file (make it with scripts/export_replay.py)";
+                if (d.version !== 1) return `replay format version ${d.version} is not supported by this viewer`;
+                const tr = d.track || {}, n = (tr.s || []).length;
+                if (n < 3 || !["s", "x", "y", "lx", "ly", "rx", "ry"].every(k => num(tr[k]) && tr[k].length === n)) E.push("track arrays missing or of different lengths");
+                const G = d.mu_grid || {};
+                if (!(Number.isInteger(G.nt) && Number.isInteger(G.ns) && G.ns === n && G.dt > 0 && typeof G.b64 === "string")) E.push("friction grid malformed");
+                else { try { if (atob(G.b64).length !== G.nt * G.ns) E.push("friction grid has the wrong size"); } catch { E.push("friction grid is not base64"); } }
+                if (!(Number.isFinite(d.mu_dry) && d.mu_dry > 0)) E.push("mu_dry missing");
+                if (!Array.isArray(d.runs) || !d.runs.length || d.runs.length > 8) E.push("needs 1 to 8 runs");
+                else d.runs.forEach((r, k) => {
+                    const m = (r.t || []).length, tag = `run ${k + 1}`;
+                    if (m < 2 || !["t", "s", "X", "Y", "yaw", "v", "delta", "pitch", "roll", "mu", "beta"].every(f => num(r[f]) && r[f].length === m)) E.push(`${tag}: log arrays missing or of different lengths`);
+                    else {
+                        if (!(Number.isInteger(r.predN) && r.predN >= 2 && num(r.pred) && r.pred.length === m * 2 * r.predN)) E.push(`${tag}: planned paths malformed`);
+                        if (!(num(r.lap_times) && r.d_vis > 0 && r.ds > 0)) E.push(`${tag}: lap times or visibility malformed`);
+                        if (!(num(r.fog_assumed) && num(r.fog_actual) && [0, m].includes(r.fog_assumed.length) && r.fog_actual.length === r.fog_assumed.length)) E.push(`${tag}: fog data malformed`);
+                        if (typeof r.name !== "string" || r.name.length > 40 || !/^#[0-9a-f]{6}$/i.test(r.color || "")) E.push(`${tag}: name or colour malformed`);
+                    }
+                });
+                return E.length ? E.slice(0, 3).join("; ") : null;
+            }
+            function message(html) { $("loading").style.display = "grid"; $("loadmsg").innerHTML = html; }
+            function addOption(key, label, src) {
+                sources[key] = src;
+                const o = document.createElement("option"); o.value = key; o.textContent = label; $("scene").append(o);
+            }
+            // scenes exported with --all (index.js is a plain script tag, so it works from disk)
+            const INDEX = Array.isArray(window.REPLAY_INDEX) ? window.REPLAY_INDEX : [];
+            for (const e of INDEX) if (e && typeof e.key === "string" && /^[A-Za-z0-9_.+-]+$/.test(e.key))
+                addOption(e.key, `${e.title || e.key} — ${(e.cars || []).join(" vs ")}`, "index");
+
+            function fetchScene(key) {           // lazy: one <script> per scene, only when chosen
+                return new Promise((ok, fail) => {
+                    if (window.REPLAY_SCENES && window.REPLAY_SCENES[key]) return ok(window.REPLAY_SCENES[key]);
+                    const sc = document.createElement("script");
+                    sc.src = `../results/replays/${encodeURIComponent(key)}.js`;
+                    sc.onload = () => (window.REPLAY_SCENES && window.REPLAY_SCENES[key]) ? ok(window.REPLAY_SCENES[key]) : fail(new Error("the file did not define this scene"));
+                    sc.onerror = () => fail(new Error("file missing; rerun scripts/export_replay.py --all"));
+                    document.head.append(sc);
+                });
+            }
+            async function choose(key) {
+                if (!key || key === sceneName) return;
+                $("scene").value = key;
+                message(`Loading ${esc(key)}…`);
+                try {
+                    if (!scenes[key]) {
+                        const d = await fetchScene(key), err = validate(d);
+                        if (err) throw new Error(err);
+                        scenes[key] = d;
+                    }
+                    try { location.hash = key; } catch { }
+                    show(key);
+                } catch (err) { sceneName = null; message(`Could not load <b>${esc(key)}</b>: ${esc(err.message)}`); }
+            }
+            async function readFiles(list) {
+                let first = null;
+                for (const f of list) {
+                    try {
+                        if (!/\.json$/i.test(f.name)) throw new Error("not a .json file");
+                        if (f.size > MAX_MB * 1e6) throw new Error(`larger than ${MAX_MB} MB`);
+                        let d; try { d = JSON.parse(await f.text()); } catch { throw new Error("not valid JSON"); }
+                        const err = validate(d); if (err) throw new Error(err);
+                        let key = "file-" + f.name.replace(/\.json$/i, "").replace(/[^A-Za-z0-9_-]+/g, "-"), k = key, i = 2;
+                        while (sources[k]) k = `${key}-${i++}`;
+                        scenes[k] = d; addOption(k, `${d.title || f.name} (file)`, "file");
+                        first = first || k;
+                    } catch (err) { message(`<b>${esc(f.name)}</b>: ${esc(err.message)}`); return; }
+                }
+                if (first) choose(first);
+            }
+            $("scene").onchange = e => choose(e.target.value);
+            $("files").onchange = e => { const list = [...e.target.files]; e.target.value = ""; readFiles(list); };
+            ["dragenter", "dragover"].forEach(ev => addEventListener(ev, e => { e.preventDefault(); stage.classList.add("over"); }));
+            ["dragleave", "drop"].forEach(ev => addEventListener(ev, e => { e.preventDefault(); stage.classList.remove("over"); }));
+            addEventListener("drop", e => readFiles([...e.dataTransfer.files]));
+
+            function show(name) {
+                sceneName = name;
+                if (camera.parent) camera.parent.remove(camera);
+                if (world) {                              // free the previous scene's GPU memory
+                    world.scene.traverse(o => {
+                        if (o.geometry) o.geometry.dispose();
+                        for (const m of [].concat(o.material || [])) { for (const v of Object.values(m)) if (v && v.isTexture) v.dispose(); m.dispose(); }
+                    });
+                    if (world.scene.environment) world.scene.environment.dispose();
+                }
+                world = build(scenes[name]); follow = 0; lastRow = -1; camInit = true;
+                tEnd = Math.max(...world.cars.map(c => c.run.t[c.run.t.length - 1]));
+                $("ticks").innerHTML = world.cars.map(c => c.run).sort((a, b) => b.lap_times.length - a.lap_times.length)[0].lap_times.reduce((a, lt) => { a.t += lt; if (a.t < tEnd) a.h += `<b style="left:${a.t / tEnd * 100}%"></b>`; return a; }, { t: 0, h: "" }).h;
+                // with two or more cars, start at lap 2 if every car finished lap 1 (lap 1 is often near-identical)
+                const firsts = world.cars.map(c => c.run.lap_times[0]);
+                T = world.cars.length > 1 && firsts.every(x => x > 0) ? Math.min(...firsts) : 0;
+                buildCards(); renderFollow(); $("loading").style.display = "none";
+            }
+
+            function resize() { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+            const ro = new ResizeObserver(resize); ro.observe(stage);
+
+            let last = performance.now();
+            renderer.setAnimationLoop(now => {
+                const dt = Math.min(0.05, (now - last) / 1000); last = now;
+                if (!world) return;
+                if (playing) { T += dt * rate; if (T > tEnd) T = 0; }
+                update(dt);
+                renderer.render(world.scene, camera);
+            });
+            setCam("cockpit");
+            {
+                const want = decodeURIComponent(location.hash.slice(1));
+                if (want && sources[want]) choose(want);
+                else if (INDEX.length) choose(INDEX[0].key);
+                else message('No exported scenes found. Run <code>python scripts/export_replay.py --all</code> in the project folder, then refresh. You can also add a single replay <code>.json</code> with <b>Add replay file</b>.');
+            }
+        }
+    </script>
+</body>
+
+</html>
