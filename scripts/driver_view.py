@@ -8,7 +8,10 @@ What you see:
   * the road surface ahead, shaded by friction at that instant (darker blue = wetter);
   * fog: the road fades out at the visibility distance the controller had in that run;
   * the MPC's planned path: solid inside the visible range, dashed where it plans into the fog;
-  * a dashboard: speed, true friction under the car, the friction the MPC is using, lap time.
+  * a dashboard: speed, true friction under the car, the friction the MPC is using, lap time;
+  * the camera follows the car body: it points where the car points (so a slide shows as the road
+    swinging sideways), pitches under braking and rolls in corners, from the logged accelerations;
+  * a steering wheel turned by the logged steering angle.
 Reads the .npz files written by run_demo.py / run_lmpc.py (racing_mpc.runio); changes nothing.
 """
 import argparse
@@ -40,9 +43,18 @@ PLAN, EDGE, TEXT = "#f47230", "#ffffff", "#2b2b2b"
 
 EYE_H = 0.5          # camera height above the road [m]
 PITCH = np.radians(4.0)
+PITCH_PER_G = np.radians(1.5)   # nose dive under braking (exaggerated ~2x so it reads on screen)
+ROLL_PER_G = np.radians(3.0)    # body roll in corners
+SUSP_TAU = 0.15                 # suspension lag [s]
+WHEEL_RATIO = 6.0               # steering wheel angle / road-wheel angle
 FOCAL = 1.0          # 90 deg horizontal field of view on a [-1, 1] screen
 AHEAD = 40.0         # road drawn this far ahead [m]
 STEP = 0.25          # road strip length [m]
+
+
+_yy, _xx = np.mgrid[-1:1:120j, -1:1:200j]
+_VIGNETTE = np.zeros((120, 200, 4))
+_VIGNETTE[..., 3] = 0.35 * np.clip(np.hypot(_xx, _yy * 0.8) - 0.75, 0, None) ** 1.5
 
 
 class Run:
@@ -63,6 +75,21 @@ class Run:
         X, Y = log["X"], log["Y"]
         dX, dY = np.gradient(X), np.gradient(Y)
         self.psi = np.unwrap(np.arctan2(dY, dX))
+        # camera: body heading = course - sideslip; pitch and roll lag the accelerations
+        beta = log["beta"] if "beta" in log else np.zeros_like(X)
+        self.yaw = self.psi - beta
+        tt = log["t"]
+        dt = np.maximum(np.gradient(tt), 1e-3)
+        a_long = _smooth(np.gradient(log["v"]) / dt, 3)
+        a_lat = _smooth(log["v"] * np.gradient(self.psi) / dt, 3)
+        g = 9.81
+        self.pitch = PITCH + _lag(-a_long / g * PITCH_PER_G, dt, SUSP_TAU)
+        self.roll = _lag(-a_lat / g * ROLL_PER_G, dt, SUSP_TAU)
+        # tree line on the horizon: a fixed silhouette over world azimuth, so it pans as the car turns
+        rng = np.random.default_rng(7)
+        az = np.linspace(-np.pi, np.pi, 1441)
+        h = sum(rng.uniform(0.2, 1.0) * np.sin(kk * az + rng.uniform(0, 2 * np.pi)) / kk for kk in range(3, 60))
+        self.trees = (az, 0.018 + 0.012 * (h - h.min()) / (h.max() - h.min()))
         self.d_vis = meta["d_vis"]
         ds_tr = tr["s"][1] - tr["s"][0]
         self.stride = max(1, int(round(STEP / ds_tr)))
@@ -78,33 +105,72 @@ class Run:
         return self.idx[min(k, len(self.idx) - 1)]
 
 
-def project(px, py, cx, cy, psi):
+def _smooth(x, w):
+    k = np.ones(2 * w + 1) / (2 * w + 1)
+    return np.convolve(np.pad(x, w, mode="edge"), k, mode="valid")
+
+
+def _lag(x, dt, tau):
+    """First-order lag (the suspension does not react instantly)."""
+    y = np.zeros_like(x)
+    y[0] = x[0]
+    for m in range(1, len(x)):
+        y[m] = y[m - 1] + min(1.0, dt[m] / tau) * (x[m] - y[m - 1])
+    return y
+
+
+def project(px, py, cx, cy, psi, pitch=PITCH, roll=0.0):
     """World ground points -> screen (x, y) and depth; points behind the camera get depth <= 0."""
     dx, dy = px - cx, py - cy
     f = dx * np.cos(psi) + dy * np.sin(psi)          # forward
     lft = -dx * np.sin(psi) + dy * np.cos(psi)       # left
-    depth = f * np.cos(PITCH) + EYE_H * np.sin(PITCH)
-    up = f * np.sin(PITCH) - EYE_H * np.cos(PITCH)
+    depth = f * np.cos(pitch) + EYE_H * np.sin(pitch)
+    up = f * np.sin(pitch) - EYE_H * np.cos(pitch)
     with np.errstate(divide="ignore", invalid="ignore"):
         sx = -FOCAL * lft / depth
         sy = FOCAL * up / depth
+    if roll:
+        c, s_ = np.cos(roll), np.sin(roll)
+        sx, sy = c * sx - s_ * sy, s_ * sx + c * sy
     return sx, sy, depth
+
+
+def _band(y0, y1, roll):
+    """A screen-wide horizontal band between heights y0 and y1, tilted by the camera roll."""
+    c, s_ = np.cos(roll), np.sin(roll)
+    pts = [(-3, y0), (3, y0), (3, y1), (-3, y1)]
+    return [(c * x - s_ * y, s_ * x + c * y) for x, y in pts]
 
 
 def draw_view(ax, run, k):
     i = run.at(k)
     log, tr = run.log, run.tr
-    cx, cy, psi, t = log["X"][i], log["Y"][i], run.psi[i], log["t"][i]
+    cx, cy, psi, t = log["X"][i], log["Y"][i], run.yaw[i], log["t"][i]
+    pitch, roll = run.pitch[i], run.roll[i]
+
+    def proj(px, py):
+        return project(px, py, cx, cy, psi, pitch, roll)
     s_car = log["s"][i] % tr["L"]
     ax.cla()
     ax.set_xlim(-1, 1)
     ax.set_ylim(-0.62, 0.5)
     ax.set_aspect("equal")
     ax.axis("off")
-    horizon_y = np.tan(PITCH) * FOCAL  # screen height where the flat ground meets the sky
+    horizon_y = np.tan(pitch) * FOCAL  # screen height where the flat ground meets the sky
     sky = np.linspace(0, 1, 32)[:, None, None] * (SKY_TOP - SKY_LOW) + SKY_LOW
-    ax.imshow(sky, extent=(-1, 1, horizon_y, 0.5), origin="lower", aspect="auto", zorder=0)
-    ax.add_patch(plt.Rectangle((-1, -1), 2, 1.0 + horizon_y, color=GRASS, zorder=0))
+    ax.imshow(sky, extent=(-1, 1, -0.62, 0.5), origin="lower", aspect="auto", zorder=0)
+    # tree line: far away, so only the viewing direction matters
+    az, th = run.trees
+    rel = (az - psi + np.pi) % (2 * np.pi) - np.pi
+    order = np.argsort(rel)
+    rel, th = rel[order], th[order]
+    keep = np.abs(rel) < np.radians(60)
+    tx = -FOCAL * np.tan(rel[keep])
+    ty = horizon_y + th[keep]
+    c, s_ = np.cos(roll), np.sin(roll)
+    poly = list(zip(tx, ty)) + [(tx[-1], horizon_y - 0.01), (tx[0], horizon_y - 0.01)]
+    ax.add_patch(plt.Polygon([(c * x - s_ * y, s_ * x + c * y) for x, y in poly], color="#5f7451", zorder=0.2))
+    ax.add_patch(plt.Polygon(_band(-3, horizon_y, roll), color=GRASS, zorder=0.3))
 
     # road strips from far to near (painter's order)
     n = len(tr["s"])
@@ -113,20 +179,26 @@ def draw_view(ax, run, k):
     js = (j0 + offs) % n
     Lx, Ly = tr["edge_l"][0][js], tr["edge_l"][1][js]
     Rx, Ry = tr["edge_r"][0][js], tr["edge_r"][1][js]
-    lsx, lsy, ld = project(Lx, Ly, cx, cy, psi)
-    rsx, rsy, rd = project(Rx, Ry, cx, cy, psi)
+    lsx, lsy, ld = proj(Lx, Ly)
+    rsx, rsy, rd = proj(Rx, Ry)
     dist = offs * (tr["s"][1] - tr["s"][0])                # arc length ahead of the car
     s_pts = (s_car + dist) % tr["L"]
     mu = run.fric.mu(s_pts, t)
     wet = np.clip((run.fric.mu_dry - mu) / 0.5, 0.0, 1.0)[:, None]      # 0 dry ... 1 at half friction
     cols = ASPHALT_DRY * (1 - wet) + ASPHALT_WET * wet
+    # wet asphalt reflects the sky more at grazing angles (farther away)
+    gloss = wet * 0.45 * np.clip(dist / 12.0, 0.0, 1.0)[:, None]
+    cols = cols * (1 - gloss) + SKY_LOW * gloss
+    # subtle patchy texture fixed to the track, so the road visibly streams past
+    tex = np.random.default_rng(3).uniform(-1, 1, n)[js][:, None]
+    cols = np.clip(cols * (1 + 0.05 * tex), 0, 1)
     # kerbs: a strip KERB_W wide inside each edge, red/white every 0.5 m
     width = np.hypot(Lx - Rx, Ly - Ry)
     fr = (KERB_W / np.maximum(width, 1e-6))
     Lix, Liy = Lx + (Rx - Lx) * fr, Ly + (Ry - Ly) * fr
     Rix, Riy = Rx + (Lx - Rx) * fr, Ry + (Ly - Ry) * fr
-    lisx, lisy, _ = project(Lix, Liy, cx, cy, psi)
-    risx, risy, _ = project(Rix, Riy, cx, cy, psi)
+    lisx, lisy, _ = proj(Lix, Liy)
+    risx, risy, _ = proj(Rix, Riy)
     kerb = np.where(((js // max(1, int(0.5 / STEP / 1))) // run.stride) % 2 == 0, 0, 1)[:, None]
     kcols = KERB_RED * (1 - kerb) + KERB_WHITE * kerb
     if run.d_vis < 1e6:
@@ -152,16 +224,16 @@ def draw_view(ax, run, k):
     # fog: everything farther than the visibility distance fades out (ground and sky alike)
     if run.d_vis < 1e6:
         d = run.d_vis
-        y_v = (d * np.sin(PITCH) - EYE_H * np.cos(PITCH)) / (d * np.cos(PITCH) + EYE_H * np.sin(PITCH))
+        y_v = (d * np.sin(pitch) - EYE_H * np.cos(pitch)) / (d * np.cos(pitch) + EYE_H * np.sin(pitch))
         ramp = np.linspace(y_v - 0.035, y_v + 0.035, 9)
         for m in range(len(ramp) - 1):
-            ax.add_patch(plt.Rectangle((-1, ramp[m]), 2, ramp[m + 1] - ramp[m], color=FOG,
-                                       alpha=0.15 + 0.8 * m / (len(ramp) - 2), lw=0, zorder=1.5))
-        ax.add_patch(plt.Rectangle((-1, ramp[-1]), 2, 1.0, color=FOG, alpha=0.95, lw=0, zorder=1.5))
+            ax.add_patch(plt.Polygon(_band(ramp[m], ramp[m + 1], roll), color=FOG,
+                                     alpha=0.15 + 0.8 * m / (len(ramp) - 2), lw=0, zorder=1.5))
+        ax.add_patch(plt.Polygon(_band(ramp[-1], 3.0, roll), color=FOG, alpha=0.95, lw=0, zorder=1.5))
 
     # the MPC's planned path (stage nodes every 0.5 m along the horizon)
     px, py = run.r["pred_xy"][i]
-    psx, psy, pd = project(px, py, cx, cy, psi)
+    psx, psy, pd = proj(px, py)
     ok = np.isfinite(px) & (pd > 0.05)
     s_nodes = np.arange(len(px)) * float(run.meta["ds"])
     inside = ok & (s_nodes <= run.d_vis)
@@ -191,6 +263,24 @@ def draw_view(ax, run, k):
         n = 70
         x0, y0 = rng.uniform(-1, 1, n), rng.uniform(-0.45, 0.5, n)
         ax.plot(np.vstack([x0, x0 - 0.015]), np.vstack([y0, y0 - 0.06]), color="#ffffff", alpha=0.35, lw=0.8, zorder=5)
+        dx_, dy_ = rng.uniform(-0.95, 0.95, 14), rng.uniform(-0.4, 0.45, 14)
+        ax.scatter(dx_, dy_, s=rng.uniform(4, 18, 14), facecolors="none", edgecolors="#ffffff", alpha=0.5,
+                   linewidths=0.6, zorder=5)
+    # steering wheel, turned by the logged steering angle
+    if "delta" in log:
+        ang = float(log["delta"][i]) * WHEEL_RATIO
+        wc, wr = np.array([0.0, -0.86]), 0.34
+        th = np.linspace(0, 2 * np.pi, 120)
+        ax.plot(wc[0] + wr * np.cos(th), wc[1] + wr * np.sin(th), color="#1c1f24", lw=9, zorder=6,
+                solid_capstyle="round")
+        mark = wc + wr * np.array([np.sin(-ang), np.cos(-ang)])
+        ax.plot(*np.c_[wc + 0.9 * (mark - wc), mark], color="#f2b233", lw=4, zorder=7)
+        for side in (-1, 1):   # spokes
+            sp = ang + side * np.pi / 2
+            ax.plot([wc[0], wc[0] + wr * np.cos(sp)], [wc[1], wc[1] - wr * np.sin(sp)],
+                    color="#1c1f24", lw=6, zorder=6)
+    # vignette
+    ax.imshow(_VIGNETTE, extent=(-1, 1, -0.62, 0.5), aspect="auto", zorder=8)
     return i
 
 
