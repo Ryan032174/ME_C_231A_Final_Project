@@ -302,6 +302,23 @@
             border-radius: 12px
         }
 
+        .credit {
+            position: absolute;
+            right: 8px;
+            bottom: 6px;
+            z-index: 2;
+            display: none;
+            font-size: 11px;
+            color: #fff;
+            background: rgba(0, 0, 0, .45);
+            padding: 2px 7px;
+            border-radius: 4px
+        }
+
+        .credit a {
+            color: #fff
+        }
+
         .loading.over,
         .stage.over .loading {
             border-color: var(--red);
@@ -388,6 +405,8 @@
             <div class="loading" id="loading">
                 <div id="loadmsg">Loading…</div>
             </div>
+            <div class="credit" id="credit">Surroundings: map data © <a href="https://www.openstreetmap.org/copyright"
+                    target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
             <div class="cards" id="cards"></div>
             <div class="camtag" id="camtag"></div>
         </div>
@@ -412,17 +431,19 @@
             shading follows the true friction at each moment, so the rain band moves. In the cockpit and chase views the
             fog is the controller's visibility distance; outside views drop the fog and draw that distance as a ring
             around the car. Body pitch and roll come from the logged accelerations, exaggerated about 2×; trees and
-            grandstands are decoration. Scenes come from <code>python scripts/export_replay.py --all</code>, which
-            groups every <code>results/run_*.npz</code> by track, terminal set, visibility and rain, one car per
-            information level; rerun it after new runs and refresh. A single exported <code>.json</code> can also be
-            added by hand. Open this file straight from disk; three.js loads from a CDN, so the browser needs internet
-            access. Keys: <kbd>space</kbd> play, <kbd>←</kbd><kbd>→</kbd> ±1 s, <kbd>1</kbd>–<kbd>5</kbd> cameras,
-            <kbd>F</kbd> switch car.</p>
+            grandstands are decoration, unless the scene has real surroundings from OpenStreetMap
+            (<code>scripts/fetch_osm.py</code>), which are fitted onto the track at its scale. Scenes come from
+            <code>python scripts/export_replay.py --all</code>, which groups every <code>results/run_*.npz</code> by
+            track, terminal set, visibility and rain, one car per information level; rerun it after new runs and
+            refresh. A single exported <code>.json</code> can also be added by hand. Open this file straight from disk;
+            three.js loads from a CDN, so the browser needs internet access. Keys: <kbd>space</kbd> play,
+            <kbd>←</kbd><kbd>→</kbd> ±1 s, <kbd>1</kbd>–<kbd>5</kbd> cameras, <kbd>F</kbd> switch car.</p>
     </div>
 
     <script type="module">
         import * as THREE from "three";
         import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+        import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
         {
             const $ = id => document.getElementById(id);
             const stage = $("stage");
@@ -534,8 +555,95 @@
                 return { g, body, wheels, spinners, eye, paint, ring };
             }
 
+            /* ---------- real surroundings (OpenStreetMap, from scripts/fetch_osm.py) ---------- */
+            const AREA = {  // drawn flat on the ground, in this order
+                farm: ["#a9a46a", 1], grass: ["#7f9e5c", 2], scrub: ["#6c7d4b", 3], urban: ["#a39d94", 4], paved: ["#77797c", 5],
+                sand: ["#d9c99c", 6], forest: ["#4e6a3a", 7], water: ["#3b6787", 8],
+            };
+            function pts(flat) { const P = []; for (let k = 0; k + 1 < flat.length; k += 2) P.push([flat[k], flat[k + 1]]); return P; }
+            function inside(P, x, y) {
+                let c = false;
+                for (let i = 0, j = P.length - 1; i < P.length; j = i++)
+                    if ((P[i][1] > y) !== (P[j][1] > y) && x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c;
+                return c;
+            }
+            function flatMesh(geos, mat, order) {
+                if (!geos.length) return null;
+                const m = new THREE.Mesh(mergeGeometries(geos), mat);
+                geos.forEach(g => g.dispose());
+                m.renderOrder = order; m.receiveShadow = true; return m;
+            }
+            function realScenery(scene, real, dmin) {
+                const flat = (o) => Object.assign(o, { depthTest: false, depthWrite: false, roughness: o.roughness ?? 1 });
+                // land cover and water: one merged mesh per class (depth test off, so no z-fighting with the ground)
+                const byClass = {}, forests = [];
+                for (const a of real.areas) {
+                    const P = pts(a.p); if (P.length < 3 || !AREA[a.c]) continue;
+                    const g = new THREE.ShapeGeometry(new THREE.Shape(P.map(([x, y]) => new THREE.Vector2(x, y)))); g.rotateX(-Math.PI / 2);
+                    (byClass[a.c] = byClass[a.c] || []).push(g);
+                    if (a.c === "forest") forests.push(P);
+                }
+                for (const [c, geos] of Object.entries(byClass)) {
+                    const mat = c === "water" ? new THREE.MeshPhysicalMaterial(flat({ color: AREA[c][0], roughness: 0.08, envMapIntensity: 1.4 }))
+                        : new THREE.MeshStandardMaterial(flat({ color: AREA[c][0] }));
+                    const m = flatMesh(geos, mat, -10 + AREA[c][1] * 0.1); if (m) scene.add(m);
+                }
+                // public roads as flat ribbons
+                const roads = [];
+                for (const r of real.roads) {
+                    const P = pts(r.p), h = r.w / 2;
+                    for (let i = 0; i + 1 < P.length; i++) {
+                        const [ax, ay] = P[i], [bx, by] = P[i + 1], L = Math.hypot(bx - ax, by - ay); if (L < 1e-6) continue;
+                        const nx = -(by - ay) / L * h, ny = (bx - ax) / L * h;
+                        const g = new THREE.BufferGeometry();
+                        g.setAttribute("position", new THREE.Float32BufferAttribute([ax + nx, 0, -(ay + ny), ax - nx, 0, -(ay - ny), bx - nx, 0, -(by - ny), ax + nx, 0, -(ay + ny), bx - nx, 0, -(by - ny), bx + nx, 0, -(by + ny)], 3));
+                        g.setAttribute("normal", new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+                        roads.push(g);
+                    }
+                }
+                const rm = flatMesh(roads, new THREE.MeshStandardMaterial(flat({ color: "#5b5e62", side: THREE.DoubleSide })), -8); if (rm) scene.add(rm);
+                // buildings: extruded footprints, heights from OSM (scaled like the track), merged into one mesh
+                const bg = [], r = rng(7), col = new THREE.Color();
+                for (const b of real.buildings) {
+                    const P = pts(b.p); if (P.length < 3) continue;
+                    const g = new THREE.ExtrudeGeometry(new THREE.Shape(P.map(([x, y]) => new THREE.Vector2(x, y))), { depth: Math.max(0.15, b.h), bevelEnabled: false });
+                    g.rotateX(-Math.PI / 2); g.deleteAttribute("uv");
+                    const n = g.attributes.position.count, c = new Float32Array(n * 3);
+                    if (b.g) col.set("#c4c8ce"); else col.setHSL(0.08 + r() * 0.06, 0.12 + r() * 0.1, 0.62 + r() * 0.18);
+                    for (let k = 0; k < n; k++) c.set([col.r, col.g, col.b], k * 3);
+                    g.setAttribute("color", new THREE.BufferAttribute(c, 3)); bg.push(g);
+                }
+                if (bg.length) {
+                    const m = new THREE.Mesh(mergeGeometries(bg), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+                    bg.forEach(g => g.dispose()); m.castShadow = m.receiveShadow = true; scene.add(m);
+                }
+                // trees inside woods, kept off the track; budget shared by area
+                const area = P => { let s = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) s += (P[j][0] + P[i][0]) * (P[j][1] - P[i][1]); return Math.abs(s) / 2; };
+                const total = forests.reduce((s, P) => s + area(P), 0), spots = [], rt = rng(21), BUDGET = 6000;
+                for (const P of forests) {
+                    const want = Math.min(BUDGET * area(P) / Math.max(total, 1e-9), area(P) / 2.5);
+                    let bx0 = 1e9, bx1 = -1e9, by0 = 1e9, by1 = -1e9;
+                    for (const [x, y] of P) { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y); }
+                    for (let k = 0, got = 0; k < want * 6 && got < want; k++) {
+                        const x = bx0 + rt() * (bx1 - bx0), y = by0 + rt() * (by1 - by0);
+                        if (inside(P, x, y) && dmin(x, y) > 2.2) { spots.push([x, y, 0.8 + rt() * 0.9]); got++; }
+                    }
+                }
+                if (spots.length) {
+                    const leaf = new THREE.InstancedMesh(new THREE.ConeGeometry(0.55, 1.6, 7), new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.9 }), spots.length);
+                    const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.09, 0.6, 6), new THREE.MeshStandardMaterial({ color: "#5a4632" }), spots.length);
+                    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3();
+                    spots.forEach(([x, y, k], i) => {
+                        S.set(k, k, k); M.compose(V(x, 1.1 * k, y), Q, S); leaf.setMatrixAt(i, M);
+                        M.compose(V(x, 0.3 * k, y), Q, S); trunk.setMatrixAt(i, M);
+                        leaf.setColorAt(i, new THREE.Color().setHSL(0.26 + rt() * 0.07, 0.38, 0.2 + rt() * 0.1));
+                    });
+                    leaf.castShadow = true; scene.add(leaf, trunk);
+                }
+            }
+
             /* ---------- world ---------- */
-            function build(data) {
+            function build(data, real) {
                 const scene = new THREE.Scene();
                 const rain = data.rain, tr = data.track, n = tr.s.length;
                 const overcast = rain;
@@ -554,7 +662,7 @@
                 // bounds
                 let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
                 for (let i = 0; i < n; i++) { x0 = Math.min(x0, tr.x[i]); x1 = Math.max(x1, tr.x[i]); y0 = Math.min(y0, tr.y[i]); y1 = Math.max(y1, tr.y[i]); }
-                const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, span = Math.max(x1 - x0, y1 - y0) + 80;
+                const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, span = Math.max(x1 - x0, y1 - y0) + (real ? 200 : 80);
 
                 // grass
                 const grassTex = canvasTex(256, 256, (c, w, h) => {
@@ -562,7 +670,7 @@
                     for (let k = 0; k < 4000; k++) { c.fillStyle = `rgba(${40 + r() * 60},${80 + r() * 70},${30 + r() * 40},0.35)`; c.fillRect(r() * w, r() * h, 2, 2); }
                 }, span / 4);
                 const grass = new THREE.Mesh(new THREE.PlaneGeometry(span * 2, span * 2), new THREE.MeshStandardMaterial({ map: grassTex, roughness: 1 }));
-                grass.rotation.x = -Math.PI / 2; grass.position.set(cx, 0, -cy); grass.receiveShadow = true; scene.add(grass);
+                grass.rotation.x = -Math.PI / 2; grass.position.set(cx, 0, -cy); grass.receiveShadow = true; grass.renderOrder = -10; scene.add(grass);
 
                 // road ribbon (indexed, colours from friction) and wet gloss overlay
                 const KERB = 0.12;
@@ -629,7 +737,7 @@
                 const cl = []; for (let i = 0; i < n; i += 3) cl.push([tr.x[i], tr.y[i]]);
                 const dmin = (x, y) => { let d = 1e9; for (const p of cl) d = Math.min(d, (p[0] - x) ** 2 + (p[1] - y) ** 2); return Math.sqrt(d); };
                 const r = rng(42), spots = [];
-                const want = Math.round(span * 4);
+                const want = real ? 0 : Math.round(span * 4);
                 for (let k = 0; k < want * 4 && spots.length < want; k++) {
                     const x = cx + (r() - 0.5) * (span - 20), y = cy + (r() - 0.5) * (span - 20), d = dmin(x, y);
                     if (d > 3.2 && (d < 14 || r() < 0.25)) spots.push([x, y, 0.7 + r() * 0.9]);
@@ -656,7 +764,7 @@
                     }
                     if (q % 4 === 0) {
                         const px = tr.x[i] + nx * 6, py = tr.y[i] + ny * 6;
-                        if (dmin(px, py) > 4.5) {
+                        if (!real && dmin(px, py) > 4.5) {
                             const st = new THREE.Group();
                             for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(6, 0.4, 0.8), standMat); b.position.set(0, 0.2 + k * 0.4, k * 0.8); b.castShadow = true; st.add(b); }
                             const roof = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.1, 3.6), roofMat); roof.position.set(0, 2.6, 1.2); st.add(roof);
@@ -664,6 +772,8 @@
                         }
                     }
                 }
+
+                if (real) realScenery(scene, real, dmin);
 
                 // friction grid
                 const raw = atob(data.mu_grid.b64), grid = new Uint8Array(raw.length);
@@ -918,6 +1028,22 @@
                     document.head.append(sc);
                 });
             }
+            const realFor = {};                  // scene key -> OpenStreetMap surroundings, when exported
+            function fetchScenery(track) {       // scenery_<Track>.js from export_replay.py --all; optional
+                return new Promise(ok => {
+                    const have = () => window.REPLAY_SCENERY && window.REPLAY_SCENERY[track];
+                    if (have()) return ok(have());
+                    const sc = document.createElement("script");
+                    sc.src = `../results/replays/scenery_${encodeURIComponent(track)}.js`;
+                    sc.onload = () => ok(have() || null); sc.onerror = () => ok(null);
+                    document.head.append(sc);
+                });
+            }
+            function validScenery(r) {
+                const okList = (a, f) => Array.isArray(a) && a.every(e => e && Array.isArray(e.p) && e.p.length % 2 === 0 && e.p.every(Number.isFinite) && f(e));
+                return r && typeof r === "object" && okList(r.buildings, e => Number.isFinite(e.h)) && okList(r.areas, e => typeof e.c === "string")
+                    && okList(r.roads, e => Number.isFinite(e.w)) ? r : null;
+            }
             async function choose(key) {
                 if (!key || key === sceneName) return;
                 $("scene").value = key;
@@ -927,6 +1053,11 @@
                         const d = await fetchScene(key), err = validate(d);
                         if (err) throw new Error(err);
                         scenes[key] = d;
+                        const entry = INDEX.find(e => e.key === key);
+                        if (entry && typeof entry.scenery === "string" && /^[A-Za-z0-9_.+-]+$/.test(entry.scenery)) {
+                            message(`Loading the surroundings of ${esc(entry.scenery)}…`);
+                            realFor[key] = validScenery(await fetchScenery(entry.scenery));
+                        }
                     }
                     try { location.hash = key; } catch { }
                     show(key);
@@ -964,7 +1095,8 @@
                     });
                     if (world.scene.environment) world.scene.environment.dispose();
                 }
-                world = build(scenes[name]); follow = 0; lastRow = -1; camInit = true;
+                world = build(scenes[name], realFor[name] || null); follow = 0;
+                $("credit").style.display = realFor[name] ? "block" : "none"; lastRow = -1; camInit = true;
                 tEnd = Math.max(...world.cars.map(c => c.run.t[c.run.t.length - 1]));
                 $("ticks").innerHTML = world.cars.map(c => c.run).sort((a, b) => b.lap_times.length - a.lap_times.length)[0].lap_times.reduce((a, lt) => { a.t += lt; if (a.t < tEnd) a.h += `<b style="left:${a.t / tEnd * 100}%"></b>`; return a; }, { t: 0, h: "" }).h;
                 // with two or more cars, start at lap 2 if every car finished lap 1 (lap 1 is often near-identical)

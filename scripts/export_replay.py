@@ -4,6 +4,8 @@
         every results/run_*.npz, grouped into scenes (same track, model, terminal set, visibility
         and rain; one car per information level), written to results/replays/. The viewer picks
         these up by itself: open viewer/replay.html and choose a scene. Rerun after new runs.
+        If results/osm/<Track>.json exists (scripts/fetch_osm.py), the track's real surroundings
+        from OpenStreetMap are added as results/replays/scenery_<Track>.js.
 
     python scripts/export_replay.py results/run_A.npz --compare results/run_B.npz --out my_replay.json
         a single scene as a .json file, for sharing; load it with "Add replay file" in the viewer.
@@ -24,6 +26,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import numpy as np  # noqa: E402
 
 import driver_view as dv  # noqa: E402  (same camera signals as the 2D driver's-eye view)
+import osm_scenery  # noqa: E402
 
 COLORS = {"map": "#e8692c", "oracle": "#2b7de0", "onboard": "#2fa36b", "prob": "#9b59d0"}
 FALLBACK = ["#2b7de0", "#e8692c"]
@@ -100,6 +103,31 @@ def export(paths, title=None):
         runs=[_run_dict(R, k) for k, R in enumerate(runs)])
 
 
+def _scenery(results, out_dir, track, tr):
+    """real surroundings from results/osm/<track>.json (scripts/fetch_osm.py), if present"""
+    path = osm_scenery.find(results, track)
+    if not path:
+        return False
+    try:
+        sc = osm_scenery.build({k: np.asarray(v) for k, v in tr.items()}, path)
+    except Exception as err:                      # a broken download must not stop the export
+        print(f"scenery {track}: skipped ({type(err).__name__}: {err})")
+        return False
+    if not sc:
+        print(f"scenery {track}: no highway=raceway in {path}; generic scenery")
+        return False
+    if sc.get("fit_failed"):
+        print(f"scenery {track}: the OSM circuit does not match this track (fit error {sc.get('rms')} m); generic scenery")
+        return False
+    with open(os.path.join(out_dir, f"scenery_{track}.js"), "w") as fh:
+        fh.write("(window.REPLAY_SCENERY = window.REPLAY_SCENERY || {})[" + json.dumps(track) + "] = ")
+        json.dump(sc, fh, separators=(",", ":"))
+        fh.write(";\n")
+    print(f"scenery {track}: {len(sc['buildings'])} buildings, {len(sc['areas'])} areas, {len(sc['roads'])} roads "
+          f"(scale 1:{sc['scale']:.1f}, fit error {sc['fit_rms_m']} m)")
+    return True
+
+
 def export_all(results="results"):
     """Group results/run_*.npz into scenes and write results/replays/<scene>.js plus index.js.
     The .js wrapping lets the viewer load them from disk (browsers block fetch() on file://)."""
@@ -111,12 +139,12 @@ def export_all(results="results"):
             continue
         key = f"{m['track']}_{m['model']}_{m['term']}_vis{m['vis']}{m['rain'] or ''}"
         label = f"{m['track']} · visibility {m['vis']}{' · rain' if m['rain'] else ''} · terminal {m['term']}"
-        groups.setdefault(key, [label, []])[1].append((m["level"], path))
+        groups.setdefault(key, [label, [], m["track"]])[1].append((m["level"], path))
     out_dir = os.path.join(results, "replays")
     os.makedirs(out_dir, exist_ok=True)
     order = {"oracle": 0, "map": 1, "onboard": 2, "prob": 3}
-    index = []
-    for key, (label, members) in sorted(groups.items()):
+    index, scenery = [], {}
+    for key, (label, members, track) in sorted(groups.items()):
         members.sort(key=lambda lp: order[lp[0]])
         try:
             data = export([p for _, p in members])
@@ -128,7 +156,12 @@ def export_all(results="results"):
             fh.write("(window.REPLAY_SCENES = window.REPLAY_SCENES || {})[" + json.dumps(key) + "] = ")
             json.dump(data, fh, separators=(",", ":"))
             fh.write(";\n")
-        index.append(dict(key=key, title=data["title"], cars=[lv for lv, _ in members]))
+        if track not in scenery:
+            scenery[track] = _scenery(results, out_dir, track, data["track"])
+        entry = dict(key=key, title=data["title"], cars=[lv for lv, _ in members])
+        if scenery[track]:
+            entry["scenery"] = track
+        index.append(entry)
         print(f"{key}: {', '.join(lv for lv, _ in members)}")
     with open(os.path.join(out_dir, "index.js"), "w") as fh:
         fh.write("window.REPLAY_INDEX = " + json.dumps(index, indent=1) + ";\n")
