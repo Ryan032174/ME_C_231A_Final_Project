@@ -65,6 +65,17 @@ Defaults: `--model dyn` and `--scenario braking_rain`. A two-lap run takes about
 
 MP4 output needs `ffmpeg`. On Windows: `winget install ffmpeg`. Without it, use `--out run.gif`.
 
+### 3D replay
+
+```bash
+python scripts/fetch_osm.py                 # once: real surroundings of each track from OpenStreetMap (optional)
+python scripts/export_replay.py --all       # after new runs: results/run_*.npz -> results/replays/
+```
+
+Then open `viewer/replay.html` in a browser (straight from disk; it needs internet for three.js) and pick a scene. Each scene puts one car per information level on the same track.
+
+**Real scenery.** `fetch_osm.py` downloads buildings, woods, water, fields and roads around each circuit into `results/osm/`. The export fits our centerline onto the real circuit and places them at the track's scale. Without these files, or if the fit fails, the viewer uses generic scenery. Map data is not committed, so each person runs `fetch_osm.py` once. If the public servers are busy it retries; run it again later, and finished tracks are skipped. One track: `python scripts/fetch_osm.py Spielberg --radius 1500`. Map data © OpenStreetMap contributors (ODbL), credited in the viewer.
+
 ## Why the plant isn't F1TENTH Gym
 
 In the Gym, μ only scales the linear cornering stiffness, and acceleration is clipped at `a_max = 9.51` with no μ term. Low friction therefore never saturates the tires, so the Gym can't show the effect we are studying.
