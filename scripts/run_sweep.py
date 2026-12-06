@@ -22,6 +22,7 @@ from racing_mpc.nmpc import NMPCConfig  # noqa: E402
 from racing_mpc.nmpc_dyn import DynNMPCConfig  # noqa: E402
 from racing_mpc.plots import plot_sweep  # noqa: E402
 from racing_mpc.sim import SimConfig, run  # noqa: E402
+from racing_mpc.runio import save_run  # noqa: E402
 from racing_mpc.track import load_f1tenth_csv, synthetic_track  # noqa: E402
 
 
@@ -39,7 +40,7 @@ def get_track(track_csv):
 
 
 def one(args):
-    level, terminal, vis, rain, mu_scale, model, scenario, sigma_max, sigma_rate, track_csv = args
+    level, terminal, vis, rain, mu_scale, model, scenario, sigma_max, sigma_rate, track_csv, save_dir = args
     track = get_track(track_csv)
     fric = default_field(track.L, rain=rain, scenario=scenario, track=track)
     ncfg = make_cfg(model, terminal, mu_scale)
@@ -48,6 +49,11 @@ def one(args):
              model=model, scenario=scenario, sigma_max=sigma_max, sigma_rate=sigma_rate, finished=res["finished"],
              dnf_reason=res["dnf_reason"] or "",
              t_fly=res["lap_start_times"][-1] if len(res["lap_start_times"]) >= 2 else np.nan)
+    if save_dir:  # same file name and title as run_demo.py, so export_replay.py --all picks it up
+        vis_txt = "full" if vis > 1e6 else f"{vis:g}m"
+        tag = f"{track.name}_{model}_{level}_{terminal}_vis{vis_txt}{'_rain' if rain else ''}"
+        save_run(os.path.join(save_dir, f"run_{tag}.npz"), res, track, fric, vis, ncfg.ds,
+                 title=f"{track.name} / {model} / {level} / terminal {terminal} / visibility {vis_txt}")
     print(f"{level:8s} {terminal:8s} vis={vis:<6g} lap={m['lap_time']:.2f} exits={m['n_track_exit']} "
           f"fails={m['n_solver_fail']}", flush=True)
     return m
@@ -68,12 +74,17 @@ def main():
                     help="prob level: sigma growth per metre beyond the frontier")
     ap.add_argument("--track", default="", help="f1tenth_racetracks *_centerline.csv (default: synthetic)")
     ap.add_argument("--tag", default="")
+    ap.add_argument("--save-runs", nargs="?", const="results", default=None, metavar="DIR",
+                    help="also save every run as DIR/run_*.npz for the replay viewers (default DIR: results); "
+                         "replaces a saved run with the same settings")
     ap.add_argument("--jobs", type=int, default=os.cpu_count())
     ap.add_argument("--out", default="results")
     a = ap.parse_args()
+    if a.save_runs:
+        os.makedirs(a.save_runs, exist_ok=True)
     os.makedirs(a.out, exist_ok=True)
 
-    grid = list(itertools.product(a.levels, a.terminals, a.vis, [a.rain], [a.mu_scale], [a.model], [a.scenario], a.sigma_max, a.sigma_rate, [a.track]))
+    grid = list(itertools.product(a.levels, a.terminals, a.vis, [a.rain], [a.mu_scale], [a.model], [a.scenario], a.sigma_max, a.sigma_rate, [a.track], [a.save_runs]))
     with Pool(a.jobs) as pool:
         rows = pool.map(one, grid)
     df = pd.DataFrame(rows)
