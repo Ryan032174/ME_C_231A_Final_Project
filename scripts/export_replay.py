@@ -2,9 +2,7 @@
 
     python scripts/export_replay.py --all
         every results/run_*.npz, grouped into scenes (same track, model, terminal set, visibility
-        and rain; one car per information level), written to results/replays/. Also scenes that
-        compare terminal sets (same belief and visibility) or visibilities (same belief and terminal
-        set) whenever two or more runs differ in only that setting. The viewer picks
+        and rain; one car per information level), written to results/replays/. The viewer picks
         these up by itself: open viewer/replay.html and choose a scene. Rerun after new runs.
         If results/osm/<Track>.json exists (scripts/fetch_osm.py), the track's real surroundings
         from OpenStreetMap are added as results/replays/scenery_<Track>.js.
@@ -31,8 +29,6 @@ import driver_view as dv  # noqa: E402  (same camera signals as the 2D driver's-
 import osm_scenery  # noqa: E402
 
 COLORS = {"map": "#e8692c", "oracle": "#2b7de0", "onboard": "#2fa36b", "prob": "#9b59d0"}
-TERM_COLORS = {"none": "#e8692c", "profile": "#2b7de0", "stop": "#2fa36b", "lmpc": "#9b59d0"}
-VIS_COLORS = ["#9b59d0", "#e8692c", "#2fa36b", "#2b7de0", "#c9a227"]   # shortest visibility first
 FALLBACK = ["#2b7de0", "#e8692c"]
 
 
@@ -40,7 +36,7 @@ def _r(a, d=3):
     return [round(float(x), d) for x in np.asarray(a).ravel()]
 
 
-def _run_dict(R, k, name=None, color=None):
+def _run_dict(R, k):
     log, meta = R.log, R.meta
     n = len(log["t"])
     pred = R.r["pred_xy"]                                   # (n, 2, N+1)
@@ -53,7 +49,7 @@ def _run_dict(R, k, name=None, color=None):
             fog_actual.append(float(R.fric.mu(s_f, t)))
     level = R.belief.level if R.belief is not None else f"run {k + 1}"
     return dict(
-        name=name or level, color=color or COLORS.get(level, FALLBACK[k % 2]), title=meta["title"],
+        name=level, color=COLORS.get(level, FALLBACK[k % 2]), title=meta["title"],
         d_vis=float(min(R.d_vis, 1e4)), ds=float(meta["ds"]),
         lap_times=_r(meta["lap_times"]), dnf=meta.get("dnf_reason"),
         t=_r(log["t"]), s=_r(log["s"]), X=_r(log["X"]), Y=_r(log["Y"]), yaw=_r(R.yaw, 4),
@@ -82,8 +78,7 @@ def _load(path):
     return R
 
 
-def export(paths, title=None, names=None, colors=None):
-    """names/colors: optional per-run car labels and colours (default: the information level)"""
+def export(paths, title=None):
     runs = [_load(p) for p in paths]
     for p, R in zip(paths[1:], runs[1:]):         # the road and friction come from the first run
         if abs(R.tr["L"] - runs[0].tr["L"]) > 1e-6 or R.meta["fric"] != runs[0].meta["fric"]:
@@ -105,8 +100,7 @@ def export(paths, title=None, names=None, colors=None):
                    rx=_r(tr["edge_r"][0][idx]), ry=_r(tr["edge_r"][1][idx])),
         mu_grid=dict(dt=0.5, nt=len(tg), ns=len(s),
                      b64=base64.b64encode(np.round(grid * 100).astype(np.uint8).tobytes()).decode()),
-        runs=[_run_dict(R, k, (names or [None] * len(runs))[k], (colors or [None] * len(runs))[k])
-              for k, R in enumerate(runs)])
+        runs=[_run_dict(R, k) for k, R in enumerate(runs)])
 
 
 def _scenery(results, out_dir, track, tr):
@@ -134,87 +128,41 @@ def _scenery(results, out_dir, track, tr):
     return True
 
 
-def _vis_value(v):
-    """file-name visibility ('0m', '3m', 'full') -> metres, for sorting"""
-    return float("inf") if v == "full" else float(v.rstrip("m"))
-
-
-def _scenes(results):
-    """Scenes from results/run_*.npz, each comparing one thing with everything else equal:
-      beliefs    - one car per information level (same track, terminal set, visibility, rain)
-      terminals  - one car per terminal set (same belief and visibility)
-      visibility - one car per visibility (same belief and terminal set)
-    The last two are made only when at least two runs differ in that one setting."""
-    runs = []
+def export_all(results="results"):
+    """Group results/run_*.npz into scenes and write results/replays/<scene>.js plus index.js.
+    The .js wrapping lets the viewer load them from disk (browsers block fetch() on file://)."""
+    groups = {}
     for path in sorted(glob.glob(os.path.join(results, "run_*.npz"))):
         m = NAME.match(os.path.basename(path))
         if not m:
             print(f"skip {os.path.basename(path)} (old or unrecognised file name)")
             continue
-        runs.append(dict(m.groupdict(), rain=m["rain"] or "", path=path))
-    order = {"oracle": 0, "map": 1, "onboard": 2, "prob": 3}
-    t_order = {"none": 0, "profile": 1, "stop": 2, "lmpc": 3}
-    vis = lambda v: "full" if v == "full" else v.replace("m", " m")
-    rain = lambda r: " · rain" if r else ""
-    specs = [  # kind, key of the scene, label, car name, sort key, minimum cars
-        ("beliefs", lambda r: f"{r['track']}_{r['model']}_{r['term']}_vis{r['vis']}{r['rain']}",
-         lambda r: f"{r['track']} · visibility {r['vis']}{rain(r['rain'])} · terminal {r['term']}",
-         lambda r: r["level"], lambda r: order[r["level"]], 1),
-        ("terminals", lambda r: f"{r['track']}_{r['model']}_{r['level']}_vis{r['vis']}{r['rain']}_terminals",
-         lambda r: f"{r['track']} · visibility {r['vis']}{rain(r['rain'])} · {r['level']} · terminal sets compared",
-         lambda r: f"terminal {r['term']}", lambda r: t_order[r["term"]], 2),
-        ("visibility", lambda r: f"{r['track']}_{r['model']}_{r['level']}_{r['term']}{r['rain']}_visibility",
-         lambda r: f"{r['track']}{rain(r['rain'])} · {r['level']} · terminal {r['term']} · visibilities compared",
-         lambda r: f"visibility {vis(r['vis'])}", lambda r: _vis_value(r["vis"]), 2),
-    ]
-    scenes = []
-    for kind, key_fn, label_fn, name_fn, sort_fn, least in specs:
-        groups = {}
-        for r in runs:
-            groups.setdefault(key_fn(r), []).append(r)
-        for key, members in sorted(groups.items()):
-            if len(members) < least:
-                continue
-            members.sort(key=sort_fn)
-            if kind == "beliefs":
-                colors = [None] * len(members)
-            elif kind == "terminals":
-                colors = [TERM_COLORS.get(r["term"], FALLBACK[0]) for r in members]
-            else:
-                colors = [VIS_COLORS[k % len(VIS_COLORS)] for k in range(len(members))]
-            scenes.append(dict(key=key, kind=kind, label=label_fn(members[0]), track=members[0]["track"],
-                               paths=[r["path"] for r in members], names=[name_fn(r) for r in members],
-                               colors=colors, cars=[r["level"] if kind == "beliefs" else name_fn(r) for r in members]))
-    return scenes
-
-
-def export_all(results="results"):
-    """Group results/run_*.npz into scenes and write results/replays/<scene>.js plus index.js.
-    The .js wrapping lets the viewer load them from disk (browsers block fetch() on file://)."""
+        key = f"{m['track']}_{m['model']}_{m['term']}_vis{m['vis']}{m['rain'] or ''}"
+        label = f"{m['track']} · visibility {m['vis']}{' · rain' if m['rain'] else ''} · terminal {m['term']}"
+        groups.setdefault(key, [label, [], m["track"]])[1].append((m["level"], path))
     out_dir = os.path.join(results, "replays")
     os.makedirs(out_dir, exist_ok=True)
+    order = {"oracle": 0, "map": 1, "onboard": 2, "prob": 3}
     index, scenery = [], {}
-    for sc in _scenes(results):
-        key, track = sc["key"], sc["track"]
-        names = None if sc["kind"] == "beliefs" else sc["names"]
-        colors = None if sc["kind"] == "beliefs" else sc["colors"]
+    for key, (label, members, track) in sorted(groups.items()):
+        members.sort(key=lambda lp: order[lp[0]])
         try:
-            data = export(sc["paths"], names=names, colors=colors)
+            data = export([p for _, p in members])
         except SystemExit as err:
             print(f"skip scene {key}: {err}")
             continue
-        data["title"] = sc["label"]
+        data["title"] = label
         with open(os.path.join(out_dir, key + ".js"), "w") as fh:
             fh.write("(window.REPLAY_SCENES = window.REPLAY_SCENES || {})[" + json.dumps(key) + "] = ")
             json.dump(data, fh, separators=(",", ":"))
             fh.write(";\n")
         if track not in scenery:
             scenery[track] = _scenery(results, out_dir, track, data["track"])
-        entry = dict(key=key, title=data["title"], cars=sc["cars"], compare=sc["kind"])
+        entry = dict(key=key, title=data["title"], cars=[lv for lv, _ in members])
         if scenery[track]:
             entry["scenery"] = track
         index.append(entry)
-        print(f"{key}: {', '.join(sc['cars'])}")
+        print(f"{key}: {', '.join(lv for lv, _ in members)}")
     with open(os.path.join(out_dir, "index.js"), "w") as fh:
         fh.write("window.REPLAY_INDEX = " + json.dumps(index, indent=1) + ";\n")
     print(f"{len(index)} scenes -> {out_dir}")
