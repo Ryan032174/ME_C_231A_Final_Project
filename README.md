@@ -106,7 +106,6 @@ For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ �
 - **Kinematic bicycle (`--model kin`, `nmpc.py`):** x = [e_y, e_ψ, v], u = [a, δ], integrated with RK4 in s. It needs 75% of the believed friction (Known issues 1).
 - N = 30 stages with Δs = 0.5 m, so the horizon is 15 m. Visibility sets where the true friction ends and the belief starts (see Information levels).
 - Friction, normalized: kinematic (a/μ_k g)² + (a_y/μ_k g)² ≤ 1 with a_y = v² tan δ / L; dynamic (a/μ_k g)² ≤ 1 per axle, with the lateral share built into the tire law.
-- Track bounds.
 - Track bounds, slip angles and the terminal constraint are soft (slack variables with large penalties); the friction limit, input limits and state bounds are hard. The exact problem is written out under "Exact formulation and guarantees" below.
 
 **Terminal options** (`NMPCConfig.terminal`):
@@ -259,7 +258,7 @@ Flying lap times [s]. The god's-eye OCP gives 10.56 s. Figures and CSV are in `d
 | profile | oracle / map / onboard / prob | 11.9 / 12.1 / 12.2 / 12.0 | 11.9 / 12.0 / 11.9 / 12.0 | 11.9 |
 | none | oracle / map / onboard / prob | 11.9 / 12.1 / 12.0 / 12.0 | 11.9 / 12.0 / 12.0 / 12.0 | 11.9 |
 
-- **Stop-within-sight is very costly in fog.** At 3 m visibility it adds 3.4–6.3 s, which confirms the GSI's point. It also produced a few track exits at 3 m and 8 m. The speed-profile terminal set removes almost all of that cost.
+- **Stop-within-sight is very costly in fog.** At 3 m visibility it adds 3.4–6.3 s, as the GSI anticipated. It also produced a few track exits at 3 m and 8 m. The speed-profile terminal set removes almost all of that cost.
 - **The information levels barely differ yet (≤ 0.3 s).** The scenario isn't discriminating. With a 25% friction margin, missing the rain (μ = 0.6) never pushes the commanded acceleration past the true limit (max 0.95). Next steps:
   - make the rain harsher or move it onto a fast corner;
   - shrink the margin by fixing the model mismatch.
@@ -273,7 +272,7 @@ Flying lap times [s]. The god's-eye OCP gives 10.56 s. Figures and CSV are in `d
 | terminal | level | 3 m | 8 m | full |
 |---|---|---|---|---|
 | profile | oracle | 9.60 | 9.98 | 9.79 |
-| profile | map (wrong prior) | 10.30 (15×) | 9.61 | 9.98 |
+| profile | map (dry prior) | 10.30 (15×) | 9.61 | 9.98 |
 | profile | onboard | 9.65 | 9.95 | 9.98 |
 | profile | prob | 10.03 | 9.88 | 10.07 |
 | none | oracle / map / onboard / prob | 9.65 / 10.36 (16×) / 9.76 / 10.04 | 9.69 / 9.72 / 9.67 / 10.42 | 10.11 / 9.69 / 9.69 / 9.96 (4×) |
@@ -281,10 +280,10 @@ Flying lap times [s]. The god's-eye OCP gives 10.56 s. Figures and CSV are in `d
 
 **What this says (synthetic track)**
 
-- **A wrong prior (map) is the dangerous case.** At 3 m it is the only level that leaves the track, with or without the speed-profile terminal set (15× / 16×), and it is about 0.7 s slower than the oracle: it drives at dry-road speed into rain it cannot see.
-- **The speed-profile terminal set no longer changes the outcome here.** Since the steering-penalty change, every level finishes without it too, and it does not stop the wrong prior from leaving the track, because the set is built from the same wrong friction.
+- **The dry-map prior (map) is the dangerous case.** At 3 m it is the only level that leaves the track, with or without the speed-profile terminal set (15× / 16×), and it is about 0.7 s slower than the oracle: it drives at dry-road speed into rain it cannot see.
+- **The speed-profile terminal set no longer changes the outcome here.** Since the steering-penalty change, every level finishes without it too, and it does not keep the map level on track, because the set is built from the same dry-map friction.
 - **A conservative floor is safe and nearly free.** Onboard-only (braking floor μ_min = 0.4 beyond sight) never leaves the track and stays within noise of the oracle.
-- **Stop-within-sight is safe but very slow:** about +4.5 to +6.9 s at 3 m, which is the GSI's point.
+- **Stop-within-sight is safe but very slow:** about +4.5 to +6.9 s at 3 m.
 - **Noise.** The oracle's lap varies between 9.60 and 10.11 s across visibilities on this track although its information barely changes, so differences under about 0.4 s on the synthetic track are not effects. Repeated runs with perturbed rain are needed for error bars.
 
 **LMPC** (`scripts/run_lmpc.py`; spatial local LMPC: convex hull of stored states at s_N on previous laps, Q = recorded time over the next 30 m)
@@ -328,7 +327,7 @@ python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4 --track ../f1tenth_rac
 | terminal | level | 3 m | 8 m | full |
 |---|---|---|---|---|
 | profile | oracle | 29.35 | 29.35 | 29.35 |
-| profile | map (wrong prior) | DNF | 30.75 (28×) | 29.35 |
+| profile | map (dry prior) | DNF | 30.75 (28×) | 29.35 |
 | profile | onboard | 29.66 | 29.56 | 29.35 |
 | profile | prob | DNF | 29.70 | 30.54 |
 | none | oracle / map / onboard / prob | 29.46 / DNF / 29.49 / 30.45 | 29.46 / 30.57 (30×) / 29.63 / 29.78 | 29.46 / 29.46 / 29.46 / 30.01 |
@@ -399,10 +398,10 @@ python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4 --track ../f1tenth_rac
 **What this says (real tracks)**
 
 - **The oracle never needs a terminal set.** It finishes every track at every visibility with no exits, with or without the speed-profile set. The earlier finding that "without a terminal set even the oracle crashes on Oschersleben" came from a steering instability, fixed in 9f523c9, not from the short horizon.
-- **A wrong prior is what crashes, and the speed-profile set does not save it.** At 3 m the map level fails to finish on Oschersleben, Montreal, Spielberg and Zandvoort, with or without the set, because the set is built from the same wrong friction.
-- **Stop-within-sight is the only formulation with which the wrong prior finishes every track** (with a few exits at 8 m on Spielberg and IMS), but it costs 1.5–2.3× the lap time at 3 m.
+- **The dry-map prior is what crashes, and the speed-profile set does not prevent it.** At 3 m the map level fails to finish on Oschersleben, Montreal, Spielberg and Zandvoort, with or without the set, because the set is built from the same dry-map friction.
+- **Stop-within-sight is the only formulation with which the map level finishes every track** (with a few exits at 8 m on Spielberg and IMS), but it costs 1.5–2.3× the lap time at 3 m.
 - **A conservative floor gets most of the oracle's value.** Onboard-only finishes every track with no exits, within about 0.3 s of the oracle.
-- **Calibrated uncertainty is not enough when its mean is wrong.** prob (a Gaussian around the map) leaves the track on Montreal at every visibility, and DNFs on Oschersleben (3 m) and Zandvoort (8 m) with the speed-profile set.
+- **Calibrated uncertainty is not enough when its mean is biased.** prob (a Gaussian around the map) leaves the track on Montreal at every visibility, and DNFs on Oschersleben (3 m) and Zandvoort (8 m) with the speed-profile set.
 - **IMS shows no information effect at all.** Its rain zone is too short to matter; this is a scenario limitation, not a result.
 
 **Controller robustness fixes found on this track** (they also apply to the synthetic results):
@@ -438,7 +437,7 @@ Same plant, scenario and belief (synthetic, oracle, speed-profile set, 3 m, rain
 
 1. **LMPC.** Rain is handled since the steering fix, and the dry pace is mostly back (9.32 s vs the 9.24 s benchmark on Dec 6). Still open: LMPC on the real tracks.
 2. **Prob level.** A rain-probability mixture prior instead of a Gaussian around the dry map. Repeat runs with random rain placement to report violation rates (chance constraints only promise 1 − ε).
-3. **Show the terminal set's value differently.** After the steering fix the oracle no longer needs it, and it does not rescue a wrong prior. Candidates: harsher scenarios (rain beyond sight on a fast corner), a terminal set built from the onboard floor for every level, or the feasibility argument itself.
+3. **Show the terminal set's value differently.** After the steering fix the oracle finishes without it, and it does not keep the map level on track. Candidates: harsher scenarios (rain beyond sight on a fast corner), a terminal set built from the onboard floor for every level, or the feasibility argument itself.
 4. **Error bars.** Lap times vary by up to about 0.4 s between near-identical runs on the synthetic track; repeat runs with perturbed rain placement before comparing small gaps.
 5. **Freeze the controller and rerun every grid once** before the report, on one machine, with `--save-runs` so every configuration can be replayed. Every solver or penalty fix so far has shifted the numbers.
 6. **Plant validation.** Compare with F1TENTH Gym in the linear tire range and add friction-limit tests (Known issues 6).
