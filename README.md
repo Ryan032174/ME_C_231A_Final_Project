@@ -3,7 +3,7 @@
 ME C231A final project (UC Berkeley, Fall 2026). This is a racing NMPC on an F1TENTH-scale car. Friction varies along the track and in time (terrain patches plus a rain front), and fog limits how far ahead the car can see. We compare:
 
 - **friction information levels:** oracle, map, onboard and probabilistic;
-- **visibility:** how far ahead the controller sees friction;
+- **visibility (preview range):** how far ahead the controller knows the true friction, as if a road-surface sensor measured it; 0 m means it only knows what its tires feel;
 - **terminal formulations:** none, stop-within-sight, a speed-profile terminal set, and LMPC (a sampled safe set from stored laps).
 
 Every closed-loop lap is measured against a god's-eye minimum-time OCP.
@@ -16,8 +16,9 @@ python -m pytest -q                                   # 15 tests, ~10 s
 python scripts/run_demo.py --level map --terminal profile --vis 3 --rain      # dynamic model, braking-rain scenario
 python scripts/run_demo.py --model kin --scenario baseline --rain             # the original kinematic setup
 python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4                     # 36 runs -> results/sweep_*.png/.csv
+python scripts/run_sweep.py --rain --vis 0 --terminals none profile --jobs 4  # tires only, no preview (8 runs)
 python scripts/run_lmpc.py --laps 8                                           # LMPC learning curve (dry)
-python scripts/run_lmpc.py --laps 8 --rain-lap 5 [--filter]                   # LMPC when rain arrives
+python scripts/run_lmpc.py --laps 8 --rain-lap 5 [--filter] [--with-nmpc]     # LMPC when rain arrives (+ NMPC on the same laps)
 python scripts/replay.py results/run_<...>.npz --lap 2                        # animate a saved run (MP4/GIF)
 ```
 
@@ -40,11 +41,12 @@ Defaults: `--model dyn` and `--scenario braking_rain`. A two-lap run takes about
 | `racing_mpc/benchmark.py` | God's-eye full-lap minimum-time OCPs, kinematic and dynamic, with time as a state so the rain front is exact. |
 | `racing_mpc/plots.py` | Single-run and sweep figures. |
 | `racing_mpc/runio.py` | Saves a run (log, predicted plans, track, friction) to `results/run_*.npz` for replay. |
-| `scripts/` | `run_demo.py` (one configuration), `run_sweep.py` (grid, parallel), `run_lmpc.py` (LMPC learning runs), `replay.py` (animation of a saved run). |
+| `scripts/` | `run_demo.py` (one configuration), `run_sweep.py` (grid, parallel; `--save-runs` keeps every run for the viewers), `run_lmpc.py` (LMPC learning runs), `replay.py` and `driver_view.py` (2D animations of a saved run), `export_replay.py` (scenes for the 3D viewer), `fetch_osm.py` and `osm_scenery.py` (real surroundings from OpenStreetMap). |
+| `viewer/replay.html` | 3D replay in the browser (three.js); see "3D replay" below. |
 
 ## Replay visualizer
 
-`run_demo.py` and `run_lmpc.py` save `results/run_*.npz`. `scripts/replay.py` animates one, at 20 fps = real time.
+`run_demo.py` (and `run_sweep.py --save-runs`) save `results/run_*.npz`; `run_lmpc.py` saves `results/lmpc_*.npz`. `scripts/replay.py` animates one, at 20 fps = real time.
 
 **Map panel:**
 - the track surface coloured by friction at that instant (rain visibly spreads);
@@ -72,9 +74,17 @@ python scripts/fetch_osm.py                 # once: real surroundings of each tr
 python scripts/export_replay.py --all       # after new runs: results/run_*.npz -> results/replays/
 ```
 
-Then open `viewer/replay.html` in a browser (straight from disk; it needs internet for three.js) and pick a scene. Each scene puts one car per information level on the same track.
+Then open `viewer/replay.html` in a browser (straight from disk; it needs internet for three.js) and pick a scene. Each scene compares runs that differ in exactly one setting, grouped in the scene menu:
 
-**Real scenery.** `fetch_osm.py` downloads buildings, woods, water, fields and roads around each circuit into `results/osm/`. The export fits our centerline onto the real circuit and places them at the track's scale. Without these files, or if the fit fails, the viewer uses generic scenery. Map data is not committed, so each person runs `fetch_osm.py` once. If the public servers are busy it retries; run it again later, and finished tracks are skipped. One track: `python scripts/fetch_osm.py Spielberg --radius 1500`. Map data © OpenStreetMap contributors (ODbL), credited in the viewer.
+- **beliefs:** one car per information level (same track, terminal set, visibility);
+- **terminal sets:** same belief and visibility;
+- **visibilities:** same belief and terminal set, e.g. 0 m vs 3 m;
+- **prediction models:** dynamic vs kinematic NMPC;
+- **controllers:** LMPC vs the speed-profile NMPC on the same laps (`run_lmpc.py --with-nmpc`).
+
+Only saved runs can be replayed: `run_demo.py`, `run_lmpc.py`, or `run_sweep.py --save-runs`. A saved run replaces an earlier one with the same settings. `export_replay.py --all --tracks Oschersleben Montreal` or `--kinds beliefs controllers` limits what is exported, which keeps the viewer files small after a full grid. At 0 m visibility no fog is drawn and the camera label says "tires only".
+
+**Real scenery.** `fetch_osm.py` downloads buildings, woods, water, fields and roads around each circuit into `results/osm/`. The export fits our centerline onto the real circuit (ignoring kart tracks and pit lanes) and places them at the track's scale. Without these files, or if the fit fails, the viewer uses generic scenery. Map data is not committed, so each person runs `fetch_osm.py` once. If the public servers are busy it retries; run it again later, and finished tracks are skipped. One track: `python scripts/fetch_osm.py Spielberg --radius 1500`. Map data © OpenStreetMap contributors (ODbL), credited in the viewer.
 
 ## Why the plant isn't F1TENTH Gym
 
@@ -88,11 +98,14 @@ $$\min \sum_{k=0}^{N-1} \frac{\Delta s\,(1-\kappa_k e_{y,k})}{v_k\cos e_{\psi,k}
 
 This follows the style of Kloeser et al. 2020. MPCC (contouring control) is the other standard option.
 
+For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ − v_y sin e_ψ)/(1 − κ e_y).
+
 **Model and constraints.**
 
-- Kinematic bicycle in the Frenet frame, with x = [e_y, e_ψ, v] and u = [a, δ], integrated with RK4 in s.
-- N = 30 stages with Δs = 0.5 m, so the horizon is 15 m.
-- Friction circle, normalized: (a/μ_k g)² + (a_y/μ_k g)² ≤ 1 with a_y = v² tan δ / L.
+- **Dynamic single-track model (default, `nmpc_dyn.py`)** in the Frenet frame: x = [e_y, e_ψ, v_x, v_y, r, δ], u = [a, steering rate]. It uses the same simplified Pacejka tire law as the plant, integrated in s with the implicit trapezoidal rule, keeps both slip angles below 80% of the tire peak, and uses 95% of the believed friction.
+- **Kinematic bicycle (`--model kin`, `nmpc.py`):** x = [e_y, e_ψ, v], u = [a, δ], integrated with RK4 in s. It needs 75% of the believed friction (Known issues 1).
+- N = 30 stages with Δs = 0.5 m, so the horizon is 15 m at every visibility. Visibility never changes the horizon; it only decides where the true friction ends and the belief starts (see Information levels).
+- Friction, normalized: kinematic (a/μ_k g)² + (a_y/μ_k g)² ≤ 1 with a_y = v² tan δ / L; dynamic (a/μ_k g)² ≤ 1 per axle, with the lateral share built into the tire law.
 - Track bounds.
 - All constraints are soft, with large exact penalties.
 
@@ -103,6 +116,9 @@ This follows the style of Kloeser et al. 2020. MPCC (contouring control) is the 
 | `none` | — | Baseline with no feasibility guarantee. |
 | `stop` | v_k² ≤ 2 μ_b g (F − s_k) at every stage, with F = s_car + visibility | The proposal's stop-within-sight constraint. It caps speed at about √(2 μ_b g · d_vis), which is the GSI's point. |
 | `profile` | v_N ≤ v_safe(s_N) | v_safe comes from a backward pass over the next 40 m of known geometry, with braking friction μ_b set by the information level. It is a control-invariant set if μ_b ≤ true μ, so it's recursively feasible under a nominal model without stopping at the horizon end. |
+| `lmpc` | terminal state in the convex hull of stored states near s_N from previous laps, terminal cost Q = recorded time to go | Rosolia & Borrelli; `run_lmpc.py`. The first laps are driven with `profile` to fill the safe set. |
+
+**Visibility is a preview range, not literal sight.** Within it, every level knows the true μ, as if a road-surface sensor (for example a camera classifying wet and dry asphalt) measured it, and fog shortens that range. Beyond it, each level uses its belief. At 0 m a level knows only the friction under its tires and uses its belief over the whole 15 m horizon. The perfect estimate inside the range is an idealization; a noisy sensor is a possible robustness check.
 
 **Information levels** (beyond the visible range):
 
@@ -113,7 +129,7 @@ This follows the style of Kloeser et al. 2020. MPCC (contouring control) is the 
 | `onboard` | the μ currently felt at the tires | floor μ_min = 0.4 |
 | `prob` | μ ~ N(μ̂_map, σ²) with σ growing past the frontier. The chance constraint reduces exactly to ‖a‖₂ ≤ (μ̂ − z σ) g, with z = 1.645 (ε = 5%) | same |
 
-**Next formulation:** LMPC. It uses a sampled safe set plus a Q-function terminal cost built from stored laps (Rosolia & Borrelli). Rain breaks LMPC's assumption that conditions are identical every lap, and that is part of what we want to show.
+**LMPC** (`terminal="lmpc"`) is built: a sampled safe set plus a Q-function terminal cost from stored laps (Rosolia & Borrelli). Rain breaks LMPC's assumption that conditions are identical every lap, and that is part of what we want to show; results are below.
 
 ## Known issues / modelling choices (read before trusting numbers)
 
@@ -127,6 +143,15 @@ This follows the style of Kloeser et al. 2020. MPCC (contouring control) is the 
 3. **Tire parameters are a modelling choice.** B = 10 and C = 1.25 put the peak slip near 0.3 rad. The F1TENTH Gym cornering stiffness (4.718 /rad) has no saturation.
 4. **Benchmark scope.** Each benchmark uses the same model and margin as its NMPC, so it is a lower bound for that model. The dynamic one also respects the slip-angle limit.
 5. **Metrics.** Metrics other than `lap_time` (which is the flying lap) are computed over both laps, including the standing start.
+6. **Plant simplifications** (state them in the report):
+   - static axle loads: no load transfer under braking or cornering;
+   - drive and brake force split between the axles by static load (all-wheel style, not rear-wheel drive);
+   - the acceleration command becomes force instantly (no motor or brake dynamics);
+   - steering follows its command through a first-order lag (gain 20) with the 3.2 rad/s rate limit;
+   - no aerodynamic drag or rolling resistance;
+   - friction is read at the centre of gravity, not at each wheel;
+   - B and C are chosen by hand, not fitted to data.
+   The plant is not yet validated against F1TENTH Gym in the linear tire range, nor with friction-limit tests.
 
 ## First results (kinematic model, `baseline` scenario, rain on, `mu_scale = 0.75`)
 
@@ -147,7 +172,7 @@ Flying lap times [s]. The god's-eye OCP gives 10.56 s. Figures and CSV are in `d
 
 `--model dyn` runs at 95% of the believed friction with no slip past the tire peak. Dry, it reached 9.30 s against a 9.21 s benchmark (before the steering-penalty change in 9f523c9).
 
-**Provisional numbers.** All results below were rerun overnight on Nov 26–27 on one machine after the steering-rate penalty change (9f523c9). The controller is not frozen yet, so every table will be regenerated after the Dec 4 freeze. Flying lap times [s] with the rain on. The god's-eye OCP gives 9.48 s. "(n×)" counts steps with the car's edge outside the track. DNF means the car left the track or stalled for 1 s. The figure `docs/figures/sweep_dyn_braking_rain_rain_lap_time.png` predates this rerun.
+**Provisional numbers.** All results below were rerun overnight on Nov 26–27 on one machine after the steering-rate penalty change (9f523c9). The controller is not frozen yet, so every table will be regenerated after the controller freeze (proposed Dec 8). Flying lap times [s] with the rain on. The god's-eye OCP gives 9.48 s. "(n×)" counts steps with the car's edge outside the track. DNF means the car left the track or stalled for 1 s. The figure `docs/figures/sweep_dyn_braking_rain_rain_lap_time.png` predates this rerun.
 
 | terminal | level | 3 m | 8 m | full |
 |---|---|---|---|---|
@@ -179,7 +204,17 @@ Provisional rerun, Nov 27, after the steering-penalty fix (9f523c9); rain arrive
 
 - **Rain no longer breaks LMPC.** Before the fix, lap 5 took 13.1 s with a spin; that divergence came from the same steering instability as the oracle crashes. Now the oracle's rain laps are within about 1.5% of the wet benchmark, and the condition-aware filter is no longer needed (it is slightly slower).
 - **Information decides here too.** With map information at 3 m, LMPC crashes on the first rain lap; with the onboard floor it finishes every lap with no exits, about 0.1–0.2 s behind the oracle.
-- **Cost of the fix.** Dry LMPC laps are 9.46–9.52 s against the 9.24 s benchmark (they were 9.27–9.30 s before).
+- **Cost of the fix.** Dry LMPC laps were 9.46–9.52 s against the 9.24 s benchmark (9.27–9.30 s before the fix). The Dec 6 run below, on a different machine, reached 9.32 s.
+
+**LMPC vs NMPC on the same laps** (Dec 6, `run_lmpc.py --laps 8 --rain-lap 5 --with-nmpc`; oracle, full visibility; the NMPC drives the same friction, rain included):
+
+| Lap | 1 | 2 | 3 | 4 | 5 (rain) | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| LMPC | 9.87 | 9.52 | 9.35 | 9.32 | 9.60 | 9.52 | 9.62 | 9.56 |
+| NMPC (speed profile) | 9.87 | 9.52 | 9.57 | 9.48 | 9.66 | 9.60 | 9.59 | 9.83 |
+
+- Laps 1–2 are identical because LMPC's first laps are driven by the NMPC.
+- On the learned dry laps LMPC is about 0.2 s faster than the NMPC and within 0.1 s of the benchmark. In the rain it is slightly faster on average (9.58 vs 9.67 s), with no exits.
 
 ## Real tracks (f1tenth_racetracks), provisional rerun Nov 27
 
@@ -281,10 +316,33 @@ python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4 --track ../f1tenth_rac
 - **Result:** 0 failures in 801 solves on an oracle lap, down from 28.
 - **Steering-rate penalty (9f523c9).** With the old weight (r_ddelta = 1e-3) the controller flicked the steering in fast S-bends at 10 m/s and slid at 40–48° sideslip on IMS and Zandvoort. Raising it to 0.01 removes the slides; the oracle lap gets about 0.2–0.4 s slower on the synthetic track and Oschersleben.
 
+## Zero visibility: tires only (pilot, Dec 6)
+
+With `--vis 0`, every level knows only the friction under its tires and uses its belief over the whole horizon. Stop-within-sight is skipped (it would have to stop in 0 m). Flying lap [s], no terminal set / speed-profile set, one run per cell, god's-eye OCP in brackets. Provisional, like the tables above.
+
+| track (god's-eye) | oracle | onboard | map | prob |
+|---|---|---|---|---|
+| synthetic (9.48) | 9.69 / 9.98 | 10.12 / 10.14 | DNF / DNF | DNF / DNF |
+| Oschersleben (28.83) | 29.46 / 29.35 | 30.26 (17×) / 30.27 (16×) | DNF / DNF | DNF / DNF |
+| IMS (28.69) | 28.81 / 28.80 | 28.80 / 28.78 | 28.81 / 28.80 | DNF / 29.99 (5×) |
+| Montreal (30.44) | 31.14 / 30.95 | 30.92 / 30.98 (4×) | DNF / DNF | 34.57 (51×) / DNF |
+| Spielberg (36.32) | 36.85 / 37.24 | 37.48 / 37.74 | DNF / DNF | DNF / 42.92 (4×) |
+| Zandvoort (40.82) | 41.56 / 41.71 | 41.69 / 41.75 | DNF / DNF | DNF / DNF |
+
+- **Without preview, the conservative floor is the only belief that survives.** Onboard finishes all six tracks, at most about 0.8 s behind the oracle (and slightly ahead of it on Montreal). On Oschersleben it runs wide a few times (largest lateral error 1.27 m vs 0.91 m for the oracle).
+- **The wrong prior crashes everywhere** the rain matters (all but IMS).
+- **Prob fails at 0 m although it finished at 3 m.** Its Gaussian is centred on the dry map and its σ starts small at the car, so just ahead it still believes the road is nearly dry; a 3 m preview covered that gap. A dry/wet mixture prior is the fix (Open problems 2).
+- **The terminal set changes little**, as in the tables above.
+
+## Model mismatch: kinematic vs dynamic NMPC (Dec 6)
+
+Same plant, scenario and belief (synthetic, oracle, speed-profile set, 3 m, rain): the dynamic NMPC laps in 9.71 s with no exits; the kinematic NMPC, even at 75% of the believed friction, takes 12.02 s with 19 exit steps. The run reproduced exactly on two machines.
+
 ## Open problems (next steps)
 
-1. **LMPC.** Rain is handled since the steering fix (see above). Still open: recover the dry-lap pace lost to the steering penalty, and test LMPC on the real tracks.
+1. **LMPC.** Rain is handled since the steering fix, and the dry pace is mostly back (9.32 s vs the 9.24 s benchmark on Dec 6). Still open: LMPC on the real tracks.
 2. **Prob level.** A rain-probability mixture prior instead of a Gaussian around the dry map. Repeat runs with random rain placement to report violation rates (chance constraints only promise 1 − ε).
 3. **Show the terminal set's value differently.** After the steering fix the oracle no longer needs it, and it does not rescue a wrong prior. Candidates: harsher scenarios (rain beyond sight on a fast corner), a terminal set built from the onboard floor for every level, or the feasibility argument itself.
 4. **Error bars.** Lap times vary by up to about 0.4 s between near-identical runs on the synthetic track; repeat runs with perturbed rain placement before comparing small gaps.
-5. **Freeze the controller and rerun every grid once** before the report. Every solver or penalty fix so far has shifted the numbers.
+5. **Freeze the controller and rerun every grid once** before the report, on one machine, with `--save-runs` so every configuration can be replayed. Every solver or penalty fix so far has shifted the numbers.
+6. **Plant validation.** Compare with F1TENTH Gym in the linear tire range and add friction-limit tests (Known issues 6).
