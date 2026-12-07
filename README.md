@@ -104,7 +104,7 @@ For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ �
 
 - **Dynamic single-track model (default, `nmpc_dyn.py`)** in the Frenet frame: x = [e_y, e_ψ, v_x, v_y, r, δ], u = [a, steering rate]. It uses the same simplified Pacejka tire law as the plant, integrated in s with the implicit trapezoidal rule, keeps both slip angles below 80% of the tire peak, and uses 95% of the believed friction.
 - **Kinematic bicycle (`--model kin`, `nmpc.py`):** x = [e_y, e_ψ, v], u = [a, δ], integrated with RK4 in s. It needs 75% of the believed friction (Known issues 1).
-- N = 30 stages with Δs = 0.5 m, so the horizon is 15 m at every visibility. Visibility never changes the horizon; it only decides where the true friction ends and the belief starts (see Information levels).
+- N = 30 stages with Δs = 0.5 m, so the horizon is 15 m. Visibility sets where the true friction ends and the belief starts (see Information levels).
 - Friction, normalized: kinematic (a/μ_k g)² + (a_y/μ_k g)² ≤ 1 with a_y = v² tan δ / L; dynamic (a/μ_k g)² ≤ 1 per axle, with the lateral share built into the tire law.
 - Track bounds.
 - Track bounds, slip angles and the terminal constraint are soft (slack variables with large penalties); the friction limit, input limits and state bounds are hard. The exact problem is written out under "Exact formulation and guarantees" below.
@@ -114,11 +114,11 @@ For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ �
 | Option | Constraint | Notes |
 |---|---|---|
 | `none` | — | Baseline with no feasibility guarantee. |
-| `stop` | v_k² ≤ 2 μ_b g (F − s_k) at every stage, with F = s_car + visibility | The proposal's stop-within-sight constraint. It caps speed at about √(2 μ_b g · d_vis), which is the GSI's point. As implemented it is relaxed beyond the visibility limit; see "Exact formulation and guarantees". |
+| `stop` | v_k² ≤ 2 μ_b g (F − s_k) at every stage, with F = s_car + visibility | The proposal's stop-within-sight constraint. It caps speed at about √(2 μ_b g · d_vis). As implemented it is relaxed beyond the visibility limit; see "Exact formulation and guarantees". |
 | `profile` | v_N ≤ v_safe(s_N) | v_safe comes from a backward pass over the next 40 m of known geometry, with braking friction μ_b set by the information level. It is a control-invariant set if μ_b ≤ true μ, so it's recursively feasible under a nominal model without stopping at the horizon end. |
 | `lmpc` | terminal state in the convex hull of stored states near s_N from previous laps, terminal cost Q = recorded time to go | Rosolia & Borrelli; `run_lmpc.py`. The first laps are driven with `profile` to fill the safe set. |
 
-**Visibility is a preview range, not literal sight.** Within it, every level knows the true μ, as if a road-surface sensor (for example a camera classifying wet and dry asphalt) measured it, and fog shortens that range. Beyond it, each level uses its belief. At 0 m a level knows only the friction under its tires and uses its belief over the whole 15 m horizon. The perfect estimate inside the range is an idealization; a noisy sensor is a possible robustness check.
+**Visibility as a preview range.** Within it, every level knows the true μ, as if a road-surface sensor (for example a camera classifying wet and dry asphalt) measured it, and fog shortens that range. Beyond it, each level uses its belief. At 0 m a level knows only the friction under its tires and uses its belief over the whole 15 m horizon. The perfect estimate inside the range is an idealization; a noisy sensor is a possible robustness check.
 
 **Information levels** (beyond the visible range):
 
@@ -206,7 +206,7 @@ $d$ is the distance past the visibility limit; within visibility every level use
 | Level | A2 (conservative μ_b) | A3 (no downward revision) | Guarantee holds? |
 |---|---|---|---|
 | oracle | yes (true μ) | no: a broadcast can lower μ_b when rain arrives | between broadcasts only |
-| map | **no**: dry map in the rain | yes (static) | **no**, which is why map crashes with or without the set |
+| map | no: dry map in the rain | yes (static) | no; this is why map crashes with or without the set |
 | onboard | yes: floor 0.4 is below every friction in our scenarios (rain gives 0.5) | yes beyond sight (constant floor) | yes, under A1 |
 | prob | only if $\hat\mu - z\sigma \le \mu_{\text{true}}$; fails in rain the map misses | yes | no; chance-constrained, so only a probability statement |
 
@@ -221,12 +221,11 @@ $d$ is the distance past the visibility limit; within visibility every level use
 
 ### Design notes
 
-- **Visibility.** It is the range of a road-surface preview (see Information levels), not literal sight; 0 m means the car knows only what its tires feel.
-- **Horizon length.** The horizon is 15 m at every visibility. Visibility only sets where the true friction ends and the belief starts; a visibility-dependent horizon would break the shift-and-append feasibility argument.
+- **Horizon length.** The horizon is fixed at 15 m because a visibility-dependent horizon would break the shift-and-append feasibility argument.
 - **Soft terminal constraint.** The guarantee is that a zero-slack solution exists; the slack keeps the solver from failing when an assumption is broken. Violations are counted from the logged slack.
 - **Window length (40 m).** Long enough that $v_{\text{safe}}$ does not bind on straights at $v_{\max} = 10$ m/s (braking from 10 m/s takes about 5 m dry and 11 m in the rain), and within known track. A longer window would only raise $v_{\text{safe}}$.
-- **Standstill at the end of the window.** Standstill is an equilibrium, so the state beyond the window is safe; this is what makes the set invariant. The car never plans to stop, only to be able to.
-- **Role of the set.** After the steering fix, the oracle also finishes without it. What the set provides is the guarantee under A1–A5, and the results follow A2: it protects onboard, not map.
+- **Standstill at the end of the window.** Standstill is an equilibrium, so the state beyond the window is safe; this is what makes the set invariant. The set requires only that stopping remains possible; the planned trajectory does not stop.
+- **Role of the set.** After the steering fix, the oracle also finishes without it. The set provides the guarantee under A1–A5; consistent with A2, it protects onboard but not map.
 
 ## Known issues / modelling choices (read before trusting numbers)
 
@@ -240,7 +239,7 @@ $d$ is the distance past the visibility limit; within visibility every level use
 3. **Tire parameters are a modelling choice.** B = 10 and C = 1.25 put the peak slip near 0.3 rad. The F1TENTH Gym cornering stiffness (4.718 /rad) has no saturation.
 4. **Benchmark scope.** Each benchmark uses the same model and margin as its NMPC, so it is a lower bound for that model. The dynamic one also respects the slip-angle limit.
 5. **Metrics.** Metrics other than `lap_time` (which is the flying lap) are computed over both laps, including the standing start.
-6. **Plant simplifications** (state them in the report):
+6. **Plant simplifications** (to be listed in the report):
    - static axle loads: no load transfer under braking or cornering;
    - drive and brake force split between the axles by static load (all-wheel style, not rear-wheel drive);
    - the acceleration command becomes force instantly (no motor or brake dynamics);
@@ -427,13 +426,13 @@ With `--vis 0`, every level knows only the friction under its tires and uses its
 | Zandvoort (40.82) | 41.56 / 41.71 | 41.69 / 41.75 | DNF / DNF | DNF / DNF |
 
 - **Without preview, the conservative floor is the only belief that survives.** Onboard finishes all six tracks, at most about 0.8 s behind the oracle (and slightly ahead of it on Montreal). On Oschersleben it runs wide a few times (largest lateral error 1.27 m vs 0.91 m for the oracle).
-- **The wrong prior crashes everywhere** the rain matters (all but IMS).
+- **The dry-map prior crashes on every track** where the rain matters (all but IMS).
 - **Prob fails at 0 m although it finished at 3 m.** Its Gaussian is centred on the dry map and its σ starts small at the car, so just ahead it still believes the road is nearly dry; a 3 m preview covered that gap. A dry/wet mixture prior is the fix (Open problems 2).
 - **The terminal set changes little**, as in the tables above.
 
 ## Model mismatch: kinematic vs dynamic NMPC (Dec 6)
 
-Same plant, scenario and belief (synthetic, oracle, speed-profile set, 3 m, rain): the dynamic NMPC laps in 9.71 s with no exits; the kinematic NMPC, even at 75% of the believed friction, takes 12.02 s with 19 exit steps. The run reproduced exactly on two machines.
+Same plant, scenario and belief (synthetic, oracle, speed-profile set, 3 m, rain): the dynamic NMPC laps in 9.71 s with no exits; the kinematic NMPC, at 75% of the believed friction, takes 12.02 s with 19 exit steps. The run reproduced exactly on two machines.
 
 ## Open problems (next steps)
 
