@@ -159,13 +159,24 @@ def _height(tags):
         return 14.0 if tags.get("building") in ("grandstand", "stadium") else 7.0
 
 
+def _is_circuit(tags):
+    """raceway ways that belong to the main circuit: not a karting/motocross track or a pit lane
+    (Oschersleben has a 1 km kart track next to it that pulled the fit off)"""
+    if tags.get("highway") != "raceway":
+        return False
+    if tags.get("sport") in ("karting", "motocross", "bmx", "cycling"):
+        return False
+    name = tags.get("name", "").lower()
+    return not (tags.get("raceway") == "pit_lane" or "pit" in name or "boxen" in name)
+
+
 # ---------- main entry ----------
 def build(track, osm_path, max_buildings=2500, max_area_pts=60000):
     """track: racing_mpc Track-like dict with x, y, L and edges. Returns the scenery dict or None."""
     data = json.load(open(osm_path))
     el = data.get("elements", [])
     lon0, lat0 = data["center"]["lon"], data["center"]["lat"]
-    race = [ _xy(g[:, 0], g[:, 1], lon0, lat0) for tags, g, _ in _ways(el) if tags.get("highway") == "raceway"]
+    race = [_xy(g[:, 0], g[:, 1], lon0, lat0) for tags, g, _ in _ways(el) if _is_circuit(tags)]
     if not race:
         return None
     raceway = np.vstack([_densify(P, 5.0) for P in race])
