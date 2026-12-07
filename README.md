@@ -20,6 +20,7 @@ python scripts/run_sweep.py --rain --vis 0 --terminals none profile --jobs 4  # 
 python scripts/run_lmpc.py --laps 8                                           # LMPC learning curve (dry)
 python scripts/run_lmpc.py --laps 8 --rain-lap 5 [--filter] [--with-nmpc]     # LMPC when rain arrives (+ NMPC on the same laps)
 python scripts/replay.py results/run_<...>.npz --lap 2                        # animate a saved run (MP4/GIF)
+python scripts/feasibility_check.py                                           # how often each saved run relaxed its soft constraints
 ```
 
 Working on the repo as a team: see [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -41,7 +42,7 @@ Defaults: `--model dyn` and `--scenario braking_rain`. A two-lap run takes about
 | `racing_mpc/benchmark.py` | God's-eye full-lap minimum-time OCPs, kinematic and dynamic, with time as a state so the rain front is exact. |
 | `racing_mpc/plots.py` | Single-run and sweep figures. |
 | `racing_mpc/runio.py` | Saves a run (log, predicted plans, track, friction) to `results/run_*.npz` for replay. |
-| `scripts/` | `run_demo.py` (one configuration), `run_sweep.py` (grid, parallel; `--save-runs` keeps every run for the viewers), `run_lmpc.py` (LMPC learning runs), `replay.py` and `driver_view.py` (2D animations of a saved run), `export_replay.py` (scenes for the 3D viewer), `fetch_osm.py` and `osm_scenery.py` (real surroundings from OpenStreetMap). |
+| `scripts/` | `run_demo.py` (one configuration), `run_sweep.py` (grid, parallel; `--save-runs` keeps every run for the viewers), `run_lmpc.py` (LMPC learning runs), `replay.py` and `driver_view.py` (2D animations of a saved run), `export_replay.py` (scenes for the 3D viewer), `fetch_osm.py` and `osm_scenery.py` (real surroundings from OpenStreetMap), `feasibility_check.py` (constraint-violation counts from saved runs). |
 | `viewer/replay.html` | 3D replay in the browser (three.js); see "3D replay" below. |
 
 ## Replay visualizer
@@ -216,7 +217,45 @@ $d$ is the distance past the visibility limit; within visibility every level use
 - **No guarantee for `stop` as implemented** (see its limitation above), and none for `none`.
 - **LMPC's guarantee** needs identical conditions on every lap; rain breaks that by design.
 
-**How it is measured.** A step counts as a terminal violation when `slack_term` $> 10^{-3}$ in the run log. On Nov 26 (32 runs, before the freeze), the 14 runs that finished had 0 terminal violations in 10,204 solves; failures showed up in the stage constraints instead (track and slip slacks) for optimistic beliefs. This is recomputed after the final rerun.
+**How it is measured.** A step counts as a terminal violation when `slack_term` $> 10^{-3}$ in the run log. On Nov 26 (32 runs, before the freeze), the 14 runs that finished had 0 terminal violations in 10,204 solves; failures showed up in the stage constraints instead (track and slip slacks) for optimistic beliefs. This is recomputed after the final rerun with
+
+```bash
+python scripts/feasibility_check.py            # every saved run in results/; --csv feas.csv for the table
+```
+
+which prints, per saved run, how many successful solves used the terminal, track and slip (dyn) or friction-circle (kin) slack, the number of failed solves, and totals over the finished runs for each model and terminal option. On LMPC steps the terminal count uses the safe-set slack (the L∞ norm of the unscaled 6-state slack); that slack has a quadratic-only penalty, so it is nonzero at most LMPC steps and does not by itself indicate infeasibility. The NMPC companion of an LMPC run (`--with-nmpc`) is counted separately from the 2-lap runs.
+
+### God's-eye benchmark (`racing_mpc/benchmark.py`, `min_time_lap_dyn`)
+
+One offline optimal control problem over a whole lap, solved with IPOPT (tol $10^{-6}$, up to 3000 iterations) and warm-started from the kinematic version.
+
+- **Model:** the same dynamic single-track model, tire law and friction margin $c_\mu = 0.95$ as the NMPC, plus time $t$ as a seventh state, integrated in $s$ with the same trapezoidal rule ($\Delta s \approx 0.5$ m).
+- **Friction:** the true $\mu(s, t)$ at each segment's midpoint in $s$ and $t$, so the moving rain front is exact.
+- **Cost:** lap time $t_K - t_0$ plus the same input penalties as the NMPC ($r_a$ on the change in $a$, $r_{\dot\delta}$ on the steering rate).
+- **Constraints, all hard:** dynamics, friction $\left(a/(c_\mu\mu g)\right)^2 \le 0.98$, slip angles below 80% of the peak, track bounds with the 0.2 m margin, and the NMPC's state and input bounds.
+- **Flying lap:** the states other than time are periodic, $x_K = x_0$, so the rain front is met at the same time as in the closed-loop runs. The start time $t_0$ is set by the script: in `run_sweep.py`, the median flying-lap start time of the sweep's runs that completed 2 laps; in `run_demo.py`, that run's own flying-lap start (0 if it did not reach lap 2); in `run_lmpc.py`, the start of the rain lap for the wet benchmark and 0 for the dry one.
+
+It is the minimum lap time of the NMPC's own model and friction margin with full friction knowledge, an infinite horizon and hard constraints. Closed-loop lap times are measured on the plant, and the NMPC's track, slip and terminal constraints are soft, so a closed-loop run can be faster than the benchmark. The kinematic NMPC has its own benchmark (`min_time_lap`).
+
+### Metrics (`racing_mpc/sim.py` `metrics`, plus columns added by `scripts/run_sweep.py`; columns of `sweep_*.csv`)
+
+All metrics except the lap times are taken over the whole run, standing start included.
+
+| Column | Definition |
+|---|---|
+| `lap_time` | Last completed lap; with 2 laps, the flying lap. NaN if fewer than 2 laps were completed |
+| `first_lap_time` | First lap, starting at v0 = 3 m/s (set by the run scripts; `SimConfig` defaults to 2 m/s); NaN if no lap was completed |
+| `bench_lap_time` | God's-eye benchmark lap (above) |
+| `t_fly` | Time at which the flying lap starts; used to start the benchmark lap |
+| `finished`, `dnf_reason` | DNF = car centre more than 0.3 m outside the track edge for 1 s (`off track`), or speed below 0.3 m/s for 1 s after t = 2 s (`stalled`); the two conditions share one 1 s timer. `finished` is also False, with an empty `dnf_reason`, when the run reaches `t_max` = 20 + 2L/3 s before completing 2 laps |
+| `n_track_exit` | Number of control steps (0.05 s each) with the car's edge outside the track: $\lvert e_y\rvert > w - 0.155$ m, where $w$ is the smaller half-width and 0.155 m is half the car's width |
+| `max_abs_ey` | Largest lateral offset from the centerline [m] |
+| `max_abs_beta_deg` | Largest sideslip angle $\lvert\arctan(v_y/v_x)\rvert$ [deg] |
+| `frac_past_peak` | Fraction of steps with either slip angle beyond the tire's peak slip angle |
+| `frac_axle_sat` | Fraction of steps with either axle above 98% of its friction circle, $\lVert[F_x, F_y]\rVert_2 / (\mu F_z) > 0.98$ (full throttle alone exceeds 0.98 when μ < 0.97) |
+| `max_cmd_util` | Largest $\lVert[a, a_y]\rVert_2/(\mu_{\text{true}} g)$, with $a$ the commanded longitudinal acceleration and $a_y$ the commanded lateral acceleration (kin) or the plant's lateral acceleration (dyn); values above 1 exceed the available friction |
+| `n_solver_fail` | Control steps whose solve failed. The dyn NMPC first retries a failed warm-started solve from a cold start; the kin NMPC does not retry. The step then uses the last successful plan (dyn: its input at the current position; kin: the same, with at least 0.3 μg braking), or brakes at 0.3 μg if no plan exists yet |
+| `mean_solve_ms`, `max_solve_ms` | Solve time per step [ms]; machine-dependent, and higher when several runs share a machine |
 
 ### Design notes
 
@@ -237,7 +276,7 @@ $d$ is the distance past the visibility limit; within visibility every level use
    - Don't add a speed cap that duplicates the v ≤ v_max bound. It breaks LICQ and stalls the solver.
 3. **Tire parameters are a modelling choice.** B = 10 and C = 1.25 put the peak slip near 0.3 rad. The F1TENTH Gym cornering stiffness (4.718 /rad) has no saturation.
 4. **Benchmark scope.** Each benchmark uses the same model and margin as its NMPC, so it is a lower bound for that model. The dynamic one also respects the slip-angle limit.
-5. **Metrics.** Metrics other than `lap_time` (which is the flying lap) are computed over both laps, including the standing start.
+5. **Metrics.** Metrics other than `lap_time` (which is the flying lap) are computed over both laps, including the standing start. Definitions are under "Metrics" above.
 6. **Plant simplifications** (to be listed in the report):
    - static axle loads: no load transfer under braking or cornering;
    - drive and brake force split between the axles by static load (all-wheel style, not rear-wheel drive);
