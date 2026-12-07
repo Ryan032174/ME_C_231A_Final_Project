@@ -4,7 +4,8 @@
         every results/run_*.npz, grouped into scenes (same track, model, terminal set, visibility
         and rain; one car per information level), written to results/replays/. Also scenes that
         compare terminal sets (same belief and visibility) or visibilities (same belief and terminal
-        set) whenever two or more runs differ in only that setting. The viewer picks
+        set), dynamic vs kinematic NMPC, and LMPC vs NMPC (run_lmpc.py --with-nmpc), whenever two
+        or more runs differ in only that setting. --tracks and --kinds limit what is made. The viewer picks
         these up by itself: open viewer/replay.html and choose a scene. Rerun after new runs.
         If results/osm/<Track>.json exists (scripts/fetch_osm.py), the track's real surroundings
         from OpenStreetMap are added as results/replays/scenery_<Track>.js.
@@ -33,6 +34,9 @@ import osm_scenery  # noqa: E402
 COLORS = {"map": "#e8692c", "oracle": "#2b7de0", "onboard": "#2fa36b", "prob": "#9b59d0"}
 TERM_COLORS = {"none": "#e8692c", "profile": "#2b7de0", "stop": "#2fa36b", "lmpc": "#9b59d0"}
 VIS_COLORS = ["#9b59d0", "#e8692c", "#2fa36b", "#2b7de0", "#c9a227"]   # shortest visibility first
+MODEL_COLORS = {"dyn": "#2b7de0", "kin": "#e8692c"}
+CTRL_COLORS = {"LMPC": "#2fa36b", "NMPC": "#2b7de0"}
+KINDS = ("beliefs", "terminals", "visibility", "models", "controllers")
 FALLBACK = ["#2b7de0", "#e8692c"]
 
 
@@ -64,6 +68,7 @@ def _run_dict(R, k, name=None, color=None):
 
 
 FORMAT, VERSION = "racing-mpc-replay", 1
+LMPC_NAME = re.compile(r"^lmpc_(?P<level>oracle|map|onboard|prob)_laps(?P<laps>\d+)(?P<rest>(?:_[A-Za-z0-9]+)*?)(?P<nmpc>__nmpc)?\.npz$")
 NAME = re.compile(r"^run_(?P<track>.+)_(?P<model>dyn|kin)_(?P<level>oracle|map|onboard|prob)_(?P<term>none|profile|stop|lmpc)"
                   r"_vis(?P<vis>[^_]+?)(?P<rain>_rain)?\.npz$")
 
@@ -139,17 +144,31 @@ def _vis_value(v):
     return float("inf") if v == "full" else float(v.rstrip("m"))
 
 
-def _scenes(results):
+def _track_of(path):
+    """track name stored in a run file (LMPC file names don't carry it)"""
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            return json.loads(str(z["meta"])).get("track") or "synthetic"
+    except Exception:
+        return "synthetic"
+
+
+def _scenes(results, tracks=None, kinds=KINDS):
     """Scenes from results/run_*.npz, each comparing one thing with everything else equal:
       beliefs    - one car per information level (same track, terminal set, visibility, rain)
       terminals  - one car per terminal set (same belief and visibility)
       visibility - one car per visibility (same belief and terminal set)
-    The last two are made only when at least two runs differ in that one setting."""
+      models     - one car per prediction model, dynamic vs kinematic NMPC (everything else equal)
+      controllers- LMPC vs the speed-profile NMPC on the same laps (scripts/run_lmpc.py --with-nmpc)
+    All but the first are made only when at least two runs differ in that one setting
+    (an LMPC run without its NMPC partner is shown on its own)."""
     runs = []
     for path in sorted(glob.glob(os.path.join(results, "run_*.npz"))):
         m = NAME.match(os.path.basename(path))
         if not m:
             print(f"skip {os.path.basename(path)} (old or unrecognised file name)")
+            continue
+        if tracks and m["track"] not in tracks:
             continue
         runs.append(dict(m.groupdict(), rain=m["rain"] or "", path=path))
     order = {"oracle": 0, "map": 1, "onboard": 2, "prob": 3}
@@ -166,7 +185,11 @@ def _scenes(results):
         ("visibility", lambda r: f"{r['track']}_{r['model']}_{r['level']}_{r['term']}{r['rain']}_visibility",
          lambda r: f"{r['track']}{rain(r['rain'])} · {r['level']} · terminal {r['term']} · visibilities compared",
          lambda r: f"visibility {vis(r['vis'])}", lambda r: _vis_value(r["vis"]), 2),
+        ("models", lambda r: f"{r['track']}_{r['level']}_{r['term']}_vis{r['vis']}{r['rain']}_models",
+         lambda r: f"{r['track']} · visibility {r['vis']}{rain(r['rain'])} · {r['level']} · terminal {r['term']} · prediction models compared",
+         lambda r: "dynamic model" if r["model"] == "dyn" else "kinematic model", lambda r: r["model"] != "dyn", 2),
     ]
+    specs = [sp for sp in specs if sp[0] in kinds]
     scenes = []
     for kind, key_fn, label_fn, name_fn, sort_fn, least in specs:
         groups = {}
@@ -180,21 +203,41 @@ def _scenes(results):
                 colors = [None] * len(members)
             elif kind == "terminals":
                 colors = [TERM_COLORS.get(r["term"], FALLBACK[0]) for r in members]
+            elif kind == "models":
+                colors = [MODEL_COLORS.get(r["model"], FALLBACK[0]) for r in members]
             else:
                 colors = [VIS_COLORS[k % len(VIS_COLORS)] for k in range(len(members))]
             scenes.append(dict(key=key, kind=kind, label=label_fn(members[0]), track=members[0]["track"],
                                paths=[r["path"] for r in members], names=[name_fn(r) for r in members],
                                colors=colors, cars=[r["level"] if kind == "beliefs" else name_fn(r) for r in members]))
+    if "controllers" in kinds:
+        for path in sorted(glob.glob(os.path.join(results, "lmpc_*.npz"))):
+            m = LMPC_NAME.match(os.path.basename(path))
+            if not m or m["nmpc"]:
+                continue
+            track = _track_of(path)
+            if tracks and track not in tracks:
+                continue
+            stem = os.path.basename(path)[:-4]
+            partner = os.path.join(results, stem + "__nmpc.npz")
+            rain_lap = next((w[4:] for w in m["rest"].split("_") if w.startswith("rain")), "")
+            label = (f"{track} · LMPC{' vs NMPC' if os.path.isfile(partner) else ''} · {m['level']} · {m['laps']} laps"
+                     f"{f' · rain from lap {rain_lap}' if rain_lap else ' · dry'}")
+            paths, names = [path], ["LMPC"]
+            if os.path.isfile(partner):
+                paths.append(partner); names.append("NMPC")
+            scenes.append(dict(key=stem, kind="controllers", label=label, track=track, paths=paths, names=names,
+                               colors=[CTRL_COLORS[n] for n in names], cars=names))
     return scenes
 
 
-def export_all(results="results"):
+def export_all(results="results", tracks=None, kinds=KINDS):
     """Group results/run_*.npz into scenes and write results/replays/<scene>.js plus index.js.
     The .js wrapping lets the viewer load them from disk (browsers block fetch() on file://)."""
     out_dir = os.path.join(results, "replays")
     os.makedirs(out_dir, exist_ok=True)
     index, scenery = [], {}
-    for sc in _scenes(results):
+    for sc in _scenes(results, tracks, kinds):
         key, track = sc["key"], sc["track"]
         names = None if sc["kind"] == "beliefs" else sc["names"]
         colors = None if sc["kind"] == "beliefs" else sc["colors"]
@@ -225,12 +268,15 @@ def main():
     ap.add_argument("run", nargs="?", help="one run file (omit with --all)")
     ap.add_argument("--all", action="store_true", help="export every results/run_*.npz as scenes for the viewer")
     ap.add_argument("--results", default="results")
+    ap.add_argument("--tracks", nargs="+", default=None, help="with --all: only these tracks (keeps the files small)")
+    ap.add_argument("--kinds", nargs="+", default=list(KINDS), choices=KINDS,
+                    help="with --all: which comparisons to make (default: all)")
     ap.add_argument("--compare", default=None, help="a second run on the same track, shown as a second car")
     ap.add_argument("--title", default=None, help="scene name shown in the viewer")
     ap.add_argument("--out", default=None, help="default: results/replay_<run name>.json")
     a = ap.parse_args()
     if a.all:
-        export_all(a.results)
+        export_all(a.results, a.tracks, a.kinds)
         return
     if not a.run:
         ap.error("give a run file, or --all")

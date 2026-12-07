@@ -31,6 +31,9 @@ def main():
     ap.add_argument("--rain-lap", type=int, default=0, help="lap index (1-based) when rain starts; 0 = dry")
     ap.add_argument("--cap", action="store_true", help="add the info-aware terminal speed cap to LMPC")
     ap.add_argument("--filter", action="store_true", help="condition-aware safe set (drop laps driven on higher friction)")
+    ap.add_argument("--with-nmpc", action="store_true",
+                    help="also drive the same laps with the speed-profile NMPC on the same friction, saved as <tag>__nmpc.npz "
+                         "(an LMPC-vs-NMPC scene in the 3D replay)")
     ap.add_argument("--out", default="results")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
@@ -60,7 +63,14 @@ def main():
     with open(os.path.join(a.out, f"{tag}.json"), "w") as fh:
         json.dump(out, fh, indent=2, default=float)
     print(json.dumps(out, indent=2, default=float))
-    save_run(os.path.join(a.out, f"{tag}.npz"), res, track, fric, a.vis, cfg.ds, title=f"LMPC / {tag}")
+    save_run(os.path.join(a.out, f"{tag}.npz"), res, track, fric, a.vis, cfg.ds, title=f"LMPC / {a.level} / {tag}")
+    if a.with_nmpc:  # same track, friction (rain onset already fixed by the LMPC run) and number of laps
+        ncfg = DynNMPCConfig(terminal="profile")
+        res_n = run(track, fric, FrictionBelief(a.level, d_vis=a.vis),
+                    SimConfig(nmpc=ncfg, n_laps=a.laps, t_max=40.0 * a.laps, v0=3.0, verbose=True))
+        save_run(os.path.join(a.out, f"{tag}__nmpc.npz"), res_n, track, fric, a.vis, ncfg.ds,
+                 title=f"NMPC / {a.level} / speed-profile terminal set, same laps as {tag}")
+        print(f"NMPC laps: {[round(float(x), 2) for x in res_n['lap_times']]}")
     plot_lmpc(res, bench["lap_time"], cfg.seed_laps, a.rain_lap, os.path.join(a.out, f"{tag}.png"), bench_wet)
 
 

@@ -434,7 +434,8 @@
             grandstands are decoration, unless the scene has real surroundings from OpenStreetMap
             (<code>scripts/fetch_osm.py</code>), which are fitted onto the track at its scale. Scenes come from
             <code>python scripts/export_replay.py --all</code>, which groups every <code>results/run_*.npz</code> into
-            comparisons where one setting differs: information levels, terminal sets or visibilities. At 0 m
+            comparisons where one setting differs: information levels, terminal sets, visibilities or prediction
+            models; LMPC runs saved with <code>run_lmpc.py --with-nmpc</code> appear next to the NMPC on the same laps. At 0 m
             visibility the car knows only the friction under its tires, so no fog or ring is drawn; rerun it after new
             runs and refresh. A single exported <code>.json</code> can also be added by hand. Open this file straight from disk;
             three.js loads from a CDN, so the browser needs internet access. Keys: <kbd>space</kbd> play,
@@ -1010,7 +1011,7 @@
                 return E.length ? E.slice(0, 3).join("; ") : null;
             }
             function message(html) { $("loading").style.display = "grid"; $("loadmsg").innerHTML = html; }
-            const GROUPS = { beliefs: "Compare beliefs (information levels)", terminals: "Compare terminal sets", visibility: "Compare visibilities" };
+            const GROUPS = { beliefs: "Compare beliefs (information levels)", terminals: "Compare terminal sets", visibility: "Compare visibilities", models: "Compare prediction models (dynamic vs kinematic)", controllers: "Compare controllers (LMPC vs NMPC)" };
             function addOption(key, label, src, group) {
                 sources[key] = src;
                 const o = document.createElement("option"); o.value = key; o.textContent = label;
