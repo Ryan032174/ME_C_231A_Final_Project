@@ -133,7 +133,7 @@ For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ �
 
 ## Exact formulation and guarantees
 
-This section states exactly what the controller solves, what each terminal set guarantees, and under which assumptions. Everything here is what the code does; file and line references are to `main`.
+What the controller solves, what each terminal set guarantees, and under which assumptions. File and line references are to `main`.
 
 ### The optimization problem (dynamic NMPC, `racing_mpc/nmpc_dyn.py`, lines 104–165)
 
@@ -174,7 +174,7 @@ $$
 
 In words: the highest speed at $s_N$ from which the car can still brake to a stop within the 40 m window while following the track's curvature, braking with whatever the friction circle leaves after cornering.
 
-**`stop` (stop within sight).** Every node is capped: $\bar v_k^2 = 2\,(c_\mu \min_j \mu_b(s_j))\,g\,\max(F - s_k, 0)$ with $F = s_{\text{car}} + d_{\text{vis}}$. **Limitation as implemented:** nodes past the visibility limit get $\bar v_k = 0$, but the spatial model needs $v_x \ge v_{\min} = 1$ m/s, so whenever $d_{\text{vis}} < 15$ m those nodes always use their slack. In practice this option is a heavy speed penalty beyond sight, not a hard set. A faithful version needs a horizon truncated at the visibility limit or a time-domain model; we report it as is.
+**`stop` (stop within sight).** Every node is capped: $\bar v_k^2 = 2\,(c_\mu \min_j \mu_b(s_j))\,g\,\max(F - s_k, 0)$ with $F = s_{\text{car}} + d_{\text{vis}}$. **Limitation as implemented:** nodes past the visibility limit get $\bar v_k = 0$, but the spatial model needs $v_x \ge v_{\min} = 1$ m/s, so whenever $d_{\text{vis}} < 15$ m those nodes always use their slack. In practice this option is a heavy speed penalty beyond sight, not a hard set. A faithful version would need a horizon truncated at the visibility limit or a time-domain model.
 
 **`lmpc`** (`nmpc_dyn.py`, lines 153–163). $x_N = Z\lambda + S_{ss}$, $\lambda \ge 0$, $\sum\lambda = 1$: the terminal state is a convex combination of 12 stored states (4 previous laps × arc-length offsets −0.5, 0, +0.5 m around $s_N$), with terminal cost $Q^\top\lambda$, where $Q$ is the recorded time each stored lap took to cover the next 30 m. The safe-set slack is penalised with $w_{ss}\lVert\text{diag}(3,3,1,0.3,0.3,1)\,S_{ss}\rVert^2$, $w_{ss} = 100$. The first 2 laps are driven with `profile` to fill the set.
 
@@ -196,7 +196,7 @@ $d$ is the distance past the visibility limit; within visibility every level use
 1. **A1, nominal model:** the plant behaves like the MPC's model.
 2. **A2, conservative braking friction:** $c_\mu\,\mu_b(\sigma) \le \mu_{\text{true}}(\sigma, t)$ over the window, including rain that arrives while the car is braking.
 3. **A3, no downward revision:** $\mu_b$ at a given point does not decrease between steps.
-4. **A4, known geometry:** the 40 m of track past the horizon is known (it is: the map is exact, only friction is uncertain).
+4. **A4, known geometry:** the 40 m of track past the horizon is known; in our setup the track map is exact and only friction is uncertain.
 5. **A5, lateral feasibility:** the car can follow the track's curvature at the terminal speed; only speed is constrained at the horizon end, not $e_y$ or $e_\psi$.
 
 **Why.** If $v_N \le v_{\text{safe}}(s_N)$, the braking profile above is a feasible continuation (A2, A4, A5). Shift the plan by one node and append one step of that profile: the new terminal node lies on the profile, and its own 40 m window reaches further, so its cap is at least as high. The new problem therefore has a feasible point with zero terminal slack (A1, A3).
@@ -219,14 +219,14 @@ $d$ is the distance past the visibility limit; within visibility every level use
 
 **How it is measured.** A step counts as a terminal violation when `slack_term` $> 10^{-3}$ in the run log. On Nov 26 (32 runs, before the freeze), the 14 runs that finished had 0 terminal violations in 10,204 solves; failures showed up in the stage constraints instead (track and slip slacks) for optimistic beliefs. This is recomputed after the final rerun.
 
-### Common questions
+### Design notes
 
-- **"Visibility means the driver can see friction?"** No. It is the range of a road-surface preview (see Information levels). 0 m = only what the tires feel.
-- **"Does visibility shorten the horizon?"** No. The horizon is always 15 m. Visibility only sets where the true friction ends and the belief starts. A visibility-dependent horizon breaks the shift-and-append feasibility argument.
-- **"The terminal constraint is soft, so it guarantees nothing."** The guarantee is that a zero-slack solution exists; the slack only keeps the solver from failing if an assumption is broken. Violations are counted from the logged slack.
-- **"Why 40 m?"** A design choice: long enough that $v_{\text{safe}}$ does not bind on straights at $v_{\max} = 10$ m/s (braking from 10 m/s takes about 5 m dry and 11 m in the rain), short enough to stay within known track. A longer window only raises $v_{\text{safe}}$.
-- **"Why does the window end at standstill?"** Standstill is an equilibrium, so it is trivially safe beyond the window; that is what makes the set invariant. The car never actually plans to stop; it only needs to be able to.
-- **"The oracle doesn't need the set, so what is it for?"** After the steering fix, the oracle finishes without it. The set's value is the guarantee under A1–A5, and the results show the guarantee is exactly as good as A2: it protects onboard, not map.
+- **Visibility.** It is the range of a road-surface preview (see Information levels), not literal sight; 0 m means the car knows only what its tires feel.
+- **Horizon length.** The horizon is 15 m at every visibility. Visibility only sets where the true friction ends and the belief starts; a visibility-dependent horizon would break the shift-and-append feasibility argument.
+- **Soft terminal constraint.** The guarantee is that a zero-slack solution exists; the slack keeps the solver from failing when an assumption is broken. Violations are counted from the logged slack.
+- **Window length (40 m).** Long enough that $v_{\text{safe}}$ does not bind on straights at $v_{\max} = 10$ m/s (braking from 10 m/s takes about 5 m dry and 11 m in the rain), and within known track. A longer window would only raise $v_{\text{safe}}$.
+- **Standstill at the end of the window.** Standstill is an equilibrium, so the state beyond the window is safe; this is what makes the set invariant. The car never plans to stop, only to be able to.
+- **Role of the set.** After the steering fix, the oracle also finishes without it. What the set provides is the guarantee under A1–A5, and the results follow A2: it protects onboard, not map.
 
 ## Known issues / modelling choices (read before trusting numbers)
 
