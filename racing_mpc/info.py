@@ -7,9 +7,9 @@ friction (perception).  Beyond the frontier the level decides:
   map      : prior static map (terrain patches, no rain)
   onboard  : stages assume the friction felt at the tires now; the terminal
              braking set uses mu_floor (the only value that is always safe)
-  prob     : mu ~ N(mu_map, sigma^2), sigma grows with distance past the frontier;
-             the chance constraint P(||a||_2 <= mu g) >= 1 - eps reduces exactly to
-             ||a||_2 <= (mu_hat - z_{1-eps} sigma) g, floored at mu_floor
+  prob     : lower friction quantile of a dry/rain mixture beyond sight. Each mode
+             uses the existing distance-dependent standard deviation. Within sight
+             keep the measured friction and its original one-sided error margin.
 
 Two outputs per call:
   stage_mu : friction radius for the stage constraints of the NMPC
@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.special import ndtr
 
 from .friction import FrictionField
 
@@ -36,30 +37,64 @@ class FrictionBelief:
     sigma_rate: float = 0.10     # sigma growth per metre beyond the frontier (0.02 was too slow: see README)
     sigma_max: float = 0.40
     z: float = 1.645             # eps = 5 %
+    p_rain: float = 0.20         # prior wet probability at an unseen location
+    wet_factor: float = 0.50     # wet-mode mean as a fraction of the static map
 
     def __post_init__(self):
         assert self.level in LEVELS, self.level
+        if not 0 <= self.p_rain <= 1 or not 0 < self.wet_factor <= 1:
+            raise ValueError("Require 0 <= p_rain <= 1 and 0 < wet_factor <= 1")
+        if not all(np.isfinite(x) and x >= 0 for x in (self.sigma_seen, self.sigma_rate, self.sigma_max)):
+            raise ValueError("Friction standard deviations and growth rate must be finite and nonnegative")
 
     def _beyond(self, s, s_car):
         return np.maximum(np.asarray(s) - s_car - self.d_vis, 0.0)
 
-    def _mean_beyond(self, s, t, field: FrictionField, mu_felt):
+    def _rain_quantile(self, dry, sigma):
+        """Lower Phi(-z) quantile before censoring friction at the physical floor."""
+        wet = self.wet_factor * dry
+        lo, hi = wet - self.z * sigma, dry - self.z * sigma
+        if self.p_rain == 0 or self.wet_factor == 1:
+            return hi
+        if self.p_rain == 1:
+            return lo
+
+        eps = ndtr(-self.z)
+        # A mixture CDF is monotone, and its quantile lies between the two
+        # component quantiles. Bisect all queried positions together.
+        scale = np.where(sigma > 0, sigma, 1.0)
+        for _ in range(32):
+            mid = (lo + hi) / 2
+            cdf = ((1 - self.p_rain) * ndtr((mid - dry) / scale)
+                   + self.p_rain * ndtr((mid - wet) / scale))
+            below = cdf < eps
+            lo, hi = np.where(below, mid, lo), np.where(below, hi, mid)
+        # With zero variance the distribution has two atoms.
+        return np.where(sigma > 0, lo, wet if eps <= self.p_rain else dry)
+
+    def _unseen_mu(self, s, beyond, t, field: FrictionField, mu_felt):
         if self.level == "oracle":
             tb = np.floor(t / self.oracle_period) * self.oracle_period
             return field.mu(s, tb)
-        if self.level in ("map", "prob"):
-            return field.mu_static(s)
-        return np.full(np.shape(s), mu_felt)  # onboard
+        if self.level == "onboard":
+            return mu_felt
+        dry = field.mu_static(s)
+        if self.level == "map":
+            return dry
+        sigma = np.minimum(np.hypot(self.sigma_seen, self.sigma_rate * beyond), self.sigma_max)
+        return self._rain_quantile(dry, sigma)
 
     def stage_mu(self, s, s_car, t, field, mu_felt):
         s = np.asarray(s, float)
-        seen = self._beyond(s, s_car) <= 0
-        mu = np.where(seen, field.mu(s, t), self._mean_beyond(s, t, field, mu_felt))
-        if self.level == "prob":
-            sig = np.where(seen, self.sigma_seen,
-                           np.minimum(np.hypot(self.sigma_seen, self.sigma_rate * self._beyond(s, s_car)),
-                                      self.sigma_max))
-            mu = mu - self.z * sig
+        beyond = self._beyond(s, s_car)
+        seen = beyond == 0
+        mu = np.empty_like(s)
+        if np.any(seen):
+            mu[seen] = field.mu(s[seen], t)
+            if self.level == "prob":
+                mu[seen] -= self.z * self.sigma_seen
+        if np.any(~seen):
+            mu[~seen] = self._unseen_mu(s[~seen], beyond[~seen], t, field, mu_felt)
         return np.maximum(mu, self.mu_floor)
 
     def brake_mu(self, s, s_car, t, field, mu_felt):

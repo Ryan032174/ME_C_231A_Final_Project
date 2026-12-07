@@ -111,7 +111,20 @@ This follows the style of Kloeser et al. 2020. MPCC (contouring control) is the 
 | `oracle` | true μ(s, t_b), broadcast every 1 s | same |
 | `map` | static prior map (misses the rain) | same |
 | `onboard` | the μ currently felt at the tires | floor μ_min = 0.4 |
-| `prob` | μ ~ N(μ̂_map, σ²) with σ growing past the frontier. The chance constraint reduces exactly to ‖a‖₂ ≤ (μ̂ − z σ) g, with z = 1.645 (ε = 5%) | same |
+| `prob` | Lower 5% quantile of a dry/rain friction mixture, with distance-dependent uncertainty | same |
+
+At an unseen point with mapped friction m, the two Gaussian means are m and 0.5m. The wet mode has prior probability 0.20. Both modes use the original σ = min(0.4, hypot(0.02, 0.10d)), where d is metres beyond sight. We invert the weighted CDF at Φ(−1.645) and apply the 0.4 friction floor. This is the quantile of a distribution censored at 0.4. Within sight, `prob` keeps the measured μ minus 1.645 × 0.02, subject to the same floor. The wet probability and multiplier are modelling assumptions. The historical `prob` tables below used the single Gaussian, reproduced by `p_rain=0`.
+
+### Paired rain experiment
+
+```bash
+python scripts/run_rain_mc.py --trials 5 --seed 231 --jobs 4 --out results/mc_synthetic
+python scripts/run_rain_mc.py --trials 5 --seed 231 --jobs 4 --track ../f1tenth_racetracks/Oschersleben/Oschersleben_centerline.csv --out results/mc_oschersleben
+```
+
+Each trial gives `map`, `gaussian` (old prior) and `prob` identical rain, with a fresh two-lap dynamic NMPC run for each. Defaults are 3 m visibility and a speed-profile terminal set. The rain start varies uniformly within ±5% of a lap around the nominal braking-rain start, conditional on clearing mapped terrain by one smoothing width. The strength multiplier is uniform on [0.45, 0.55]. Length, onset, growth rate and static terrain stay fixed. Use `--jitter-frac 0.5` to sample admissible starts around the entire circuit, or `--factor-range 0.5 0.5` to vary placement alone. `--levels oracle map onboard prob` runs Samuel's four beliefs on the same trial IDs.
+
+`trials.csv` records the sampled conditions, exit steps, maximum excursion, finish status, solver failures, flying lap and hidden-friction checks. A hidden-stage miss occurs when the unscaled friction supplied to the controller exceeds true friction at that midpoint and solve time by more than 1e-9. `summary.csv` averages miss fractions equally across trials. It gives exact 95% binomial intervals across independent placements for any car-edge exit and for simulator-declared DNF. Timeouts are counted separately, and flying-lap means use finishers. The 5% target applies to one friction prediction under the assumed prior. Lap outcomes are measured in closed loop.
 
 **Next formulation:** LMPC. It uses a sampled safe set plus a Q-function terminal cost built from stored laps (Rosolia & Borrelli). Rain breaks LMPC's assumption that conditions are identical every lap, and that is part of what we want to show.
 
@@ -284,7 +297,7 @@ python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4 --track ../f1tenth_rac
 ## Open problems (next steps)
 
 1. **LMPC.** Rain is handled since the steering fix (see above). Still open: recover the dry-lap pace lost to the steering penalty, and test LMPC on the real tracks.
-2. **Prob level.** A rain-probability mixture prior instead of a Gaussian around the dry map. Repeat runs with random rain placement to report violation rates (chance constraints only promise 1 − ε).
+2. **Prob level.** Rerun the paired rain experiment on the frozen controller for the report.
 3. **Show the terminal set's value differently.** After the steering fix the oracle no longer needs it, and it does not rescue a wrong prior. Candidates: harsher scenarios (rain beyond sight on a fast corner), a terminal set built from the onboard floor for every level, or the feasibility argument itself.
 4. **Error bars.** Lap times vary by up to about 0.4 s between near-identical runs on the synthetic track; repeat runs with perturbed rain placement before comparing small gaps.
 5. **Freeze the controller and rerun every grid once** before the report. Every solver or penalty fix so far has shifted the numbers.
