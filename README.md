@@ -107,14 +107,14 @@ For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ �
 - N = 30 stages with Δs = 0.5 m, so the horizon is 15 m at every visibility. Visibility never changes the horizon; it only decides where the true friction ends and the belief starts (see Information levels).
 - Friction, normalized: kinematic (a/μ_k g)² + (a_y/μ_k g)² ≤ 1 with a_y = v² tan δ / L; dynamic (a/μ_k g)² ≤ 1 per axle, with the lateral share built into the tire law.
 - Track bounds.
-- All constraints are soft, with large exact penalties.
+- Track bounds, slip angles and the terminal constraint are soft (slack variables with large penalties); the friction limit, input limits and state bounds are hard. The exact problem is written out under "Exact formulation and guarantees" below.
 
 **Terminal options** (`NMPCConfig.terminal`):
 
 | Option | Constraint | Notes |
 |---|---|---|
 | `none` | — | Baseline with no feasibility guarantee. |
-| `stop` | v_k² ≤ 2 μ_b g (F − s_k) at every stage, with F = s_car + visibility | The proposal's stop-within-sight constraint. It caps speed at about √(2 μ_b g · d_vis), which is the GSI's point. |
+| `stop` | v_k² ≤ 2 μ_b g (F − s_k) at every stage, with F = s_car + visibility | The proposal's stop-within-sight constraint. It caps speed at about √(2 μ_b g · d_vis), which is the GSI's point. As implemented it is relaxed beyond the visibility limit; see "Exact formulation and guarantees". |
 | `profile` | v_N ≤ v_safe(s_N) | v_safe comes from a backward pass over the next 40 m of known geometry, with braking friction μ_b set by the information level. It is a control-invariant set if μ_b ≤ true μ, so it's recursively feasible under a nominal model without stopping at the horizon end. |
 | `lmpc` | terminal state in the convex hull of stored states near s_N from previous laps, terminal cost Q = recorded time to go | Rosolia & Borrelli; `run_lmpc.py`. The first laps are driven with `profile` to fill the safe set. |
 
@@ -130,6 +130,103 @@ For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ �
 | `prob` | μ ~ N(μ̂_map, σ²) with σ growing past the frontier. The chance constraint reduces exactly to ‖a‖₂ ≤ (μ̂ − z σ) g, with z = 1.645 (ε = 5%) | same |
 
 **LMPC** (`terminal="lmpc"`) is built: a sampled safe set plus a Q-function terminal cost from stored laps (Rosolia & Borrelli). Rain breaks LMPC's assumption that conditions are identical every lap, and that is part of what we want to show; results are below.
+
+## Exact formulation and guarantees
+
+This section states exactly what the controller solves, what each terminal set guarantees, and under which assumptions. Everything here is what the code does; file and line references are to `main`.
+
+### The optimization problem (dynamic NMPC, `racing_mpc/nmpc_dyn.py`, lines 104–165)
+
+Variables: states $x_k = [e_{y}, e_{\psi}, v_x, v_y, r, \delta]_k$ for $k = 0..N$, inputs $u_k = [a, \dot\delta]_k$ for $k = 0..N-1$, slacks $S_{w,k}, S_{v,k}, S_{\alpha,k} \ge 0$. $N = 30$, $\Delta s = 0.5$ m, $c_\mu = 0.95$, and $\mu_k$ is the friction the belief gives for node $k$.
+
+$$
+\min \sum_{k=0}^{N-1}\left[\frac{\Delta s}{2}\left(\frac{1}{\dot s_k}+\frac{1}{\dot s_{k+1}}\right) + r_a\,(a_k-a_{k-1})^2 + r_{\dot\delta}\,\dot\delta_k^2\right]
++ \sum_{S\in\{S_w, S_v, S_\alpha\}} w_S \left(\textstyle\sum S + \sum S^2\right)
+$$
+
+subject to, for every node:
+
+| Constraint | Equation | Hard / soft |
+|---|---|---|
+| Initial state | $x_0 = $ measured state (speed clamped into $[v_{\min}, v_{\max}]$) | hard |
+| Dynamics (trapezoidal in s) | $x_{k+1} = x_k + \frac{\Delta s}{2}\left(f(x_k,u_k)/\dot s_k + f(x_{k+1},u_k)/\dot s_{k+1}\right)$, with $\dot s = (v_x\cos e_\psi - v_y\sin e_\psi)/(1-\kappa e_y)$ | hard |
+| Friction, longitudinal share | $\left(a_k / (c_\mu \mu_k g)\right)^2 \le 0.98$; the lateral share is inside the tire law $F_y = \mu F_z\sqrt{1-(a/\mu g)^2}\,\sin(C\arctan B\alpha)$ | hard |
+| Slip angles below the tire peak | $\lvert\alpha_{f,k}\rvert,\ \lvert\alpha_{r,k}\rvert \le 0.8\,\alpha_{\text{peak}} + S_{\alpha,k}$ | soft, $w_\alpha = 10^4$ |
+| Track bounds (0.2 m margin) | $-w_{r,k} + 0.2 - S_{w,k} \le e_{y,k} \le w_{l,k} - 0.2 + S_{w,k}$ | soft, $w_w = 10^3$ |
+| Terminal set (below) | $v_{x,k}^2 \le \bar v_k^2 + S_{v,k}$ | soft, $w_v = 10^2$ |
+| Bounds | $1 \le v_x \le 10$ m/s, $\lvert e_\psi\rvert \le 1.2$, $\lvert\delta\rvert \le 0.419$, $-9.51 \le a \le 9.51$, $\lvert\dot\delta\rvert \le 3.2$ | hard |
+
+Weights: $r_a = 10^{-4}$, $r_{\dot\delta} = 0.01$. Solved with IPOPT (max 200 iterations, tol $10^{-4}$), warm-started from the shifted previous solution; a failed solve is retried once from a cold start, and if that also fails the previous plan is replayed. The slacks exist so that a solve never fails because a soft constraint can't be met; the run log records the largest slack of each kind at every step (`slack_term`, `slack_track`, `slack_fric`), which is how violations are counted.
+
+### Terminal sets: exact definitions (`racing_mpc/sim.py`, lines 151–160)
+
+Only the terminal row $\bar v_k^2$ changes between options; nodes without a cap get $(2v_{\max})^2$, which is never active.
+
+**`none`:** no cap.
+
+**`profile` (speed-profile set).** Only the last node is capped, $\bar v_N = v_{\text{safe}}(s_N)$. The window $\sigma_i = s_N + i\Delta$, $i = 0..159$, $\Delta = 0.25$ m, covers 40 m of known track past the horizon. With $\mu_i = c_\mu\,\mu_b(\sigma_i)$ and $\kappa_i = \kappa(\sigma_i)$ (`racing_mpc/velocity_profile.py`, `backward_pass`):
+
+$$
+v_{159} = 0,\qquad
+v_i = \min\left(\sqrt{\frac{\mu_i g}{\max(\lvert\kappa_i\rvert, 10^{-9})}},\ v_{\max},\ \sqrt{v_{i+1}^2 + 2\Delta\sqrt{\max\left((\mu_{i+1}g)^2 - (v_{i+1}^2\kappa_{i+1})^2,\ 0\right)}}\right),\qquad
+v_{\text{safe}}(s_N) = v_0 .
+$$
+
+In words: the highest speed at $s_N$ from which the car can still brake to a stop within the 40 m window while following the track's curvature, braking with whatever the friction circle leaves after cornering.
+
+**`stop` (stop within sight).** Every node is capped: $\bar v_k^2 = 2\,(c_\mu \min_j \mu_b(s_j))\,g\,\max(F - s_k, 0)$ with $F = s_{\text{car}} + d_{\text{vis}}$. **Limitation as implemented:** nodes past the visibility limit get $\bar v_k = 0$, but the spatial model needs $v_x \ge v_{\min} = 1$ m/s, so whenever $d_{\text{vis}} < 15$ m those nodes always use their slack. In practice this option is a heavy speed penalty beyond sight, not a hard set. A faithful version needs a horizon truncated at the visibility limit or a time-domain model; we report it as is.
+
+**`lmpc`** (`nmpc_dyn.py`, lines 153–163). $x_N = Z\lambda + S_{ss}$, $\lambda \ge 0$, $\sum\lambda = 1$: the terminal state is a convex combination of 12 stored states (4 previous laps × arc-length offsets −0.5, 0, +0.5 m around $s_N$), with terminal cost $Q^\top\lambda$, where $Q$ is the recorded time each stored lap took to cover the next 30 m. The safe-set slack is penalised with $w_{ss}\lVert\text{diag}(3,3,1,0.3,0.3,1)\,S_{ss}\rVert^2$, $w_{ss} = 100$. The first 2 laps are driven with `profile` to fill the set.
+
+### Braking friction $\mu_b$ (`racing_mpc/info.py`, `brake_mu`)
+
+$d$ is the distance past the visibility limit; within visibility every level uses the true $\mu$, except where noted.
+
+| Level | Stage friction $\mu_k$ | Braking friction $\mu_b$ |
+|---|---|---|
+| oracle | true $\mu(s, t_b)$, $t_b$ = last broadcast (every 1 s) | same |
+| map | static map, without the rain | same |
+| onboard | the $\mu$ felt at the tires now | $\max(\mu_{\text{true}}, 0.4)$ within visibility, $0.4$ beyond |
+| prob | $\max(\hat\mu_{\text{map}} - 1.645\,\sigma(d),\ 0.4)$, $\sigma(d) = \min(\sqrt{0.02^2 + (0.1d)^2},\ 0.4)$ | same |
+
+### What the speed-profile set guarantees, and when
+
+**Claim.** If the terminal constraint is satisfiable with zero slack at one step, it stays satisfiable at every later step (recursive feasibility), as long as:
+
+1. **A1, nominal model:** the plant behaves like the MPC's model.
+2. **A2, conservative braking friction:** $c_\mu\,\mu_b(\sigma) \le \mu_{\text{true}}(\sigma, t)$ over the window, including rain that arrives while the car is braking.
+3. **A3, no downward revision:** $\mu_b$ at a given point does not decrease between steps.
+4. **A4, known geometry:** the 40 m of track past the horizon is known (it is: the map is exact, only friction is uncertain).
+5. **A5, lateral feasibility:** the car can follow the track's curvature at the terminal speed; only speed is constrained at the horizon end, not $e_y$ or $e_\psi$.
+
+**Why.** If $v_N \le v_{\text{safe}}(s_N)$, the braking profile above is a feasible continuation (A2, A4, A5). Shift the plan by one node and append one step of that profile: the new terminal node lies on the profile, and its own 40 m window reaches further, so its cap is at least as high. The new problem therefore has a feasible point with zero terminal slack (A1, A3).
+
+**Which levels satisfy the assumptions.**
+
+| Level | A2 (conservative μ_b) | A3 (no downward revision) | Guarantee holds? |
+|---|---|---|---|
+| oracle | yes (true μ) | no: a broadcast can lower μ_b when rain arrives | between broadcasts only |
+| map | **no**: dry map in the rain | yes (static) | **no**, which is why map crashes with or without the set |
+| onboard | yes: floor 0.4 is below every friction in our scenarios (rain gives 0.5) | yes beyond sight (constant floor) | yes, under A1 |
+| prob | only if $\hat\mu - z\sigma \le \mu_{\text{true}}$; fails in rain the map misses | yes | no; chance-constrained, so only a probability statement |
+
+**What is not claimed.**
+
+- **No robustness guarantee.** Under model mismatch (A1 fails), recursive feasibility is not proven; we measure it instead.
+- **No lateral guarantee.** A5 is assumed, not enforced.
+- **No guarantee for `stop` as implemented** (see its limitation above), and none for `none`.
+- **LMPC's guarantee** needs identical conditions on every lap; rain breaks that by design.
+
+**How it is measured.** A step counts as a terminal violation when `slack_term` $> 10^{-3}$ in the run log. On Nov 26 (32 runs, before the freeze), the 14 runs that finished had 0 terminal violations in 10,204 solves; failures showed up in the stage constraints instead (track and slip slacks) for optimistic beliefs. This is recomputed after the final rerun.
+
+### Common questions
+
+- **"Visibility means the driver can see friction?"** No. It is the range of a road-surface preview (see Information levels). 0 m = only what the tires feel.
+- **"Does visibility shorten the horizon?"** No. The horizon is always 15 m. Visibility only sets where the true friction ends and the belief starts. A visibility-dependent horizon breaks the shift-and-append feasibility argument.
+- **"The terminal constraint is soft, so it guarantees nothing."** The guarantee is that a zero-slack solution exists; the slack only keeps the solver from failing if an assumption is broken. Violations are counted from the logged slack.
+- **"Why 40 m?"** A design choice: long enough that $v_{\text{safe}}$ does not bind on straights at $v_{\max} = 10$ m/s (braking from 10 m/s takes about 5 m dry and 11 m in the rain), short enough to stay within known track. A longer window only raises $v_{\text{safe}}$.
+- **"Why does the window end at standstill?"** Standstill is an equilibrium, so it is trivially safe beyond the window; that is what makes the set invariant. The car never actually plans to stop; it only needs to be able to.
+- **"The oracle doesn't need the set, so what is it for?"** After the steering fix, the oracle finishes without it. The set's value is the guarantee under A1–A5, and the results show the guarantee is exactly as good as A2: it protects onboard, not map.
 
 ## Known issues / modelling choices (read before trusting numbers)
 
