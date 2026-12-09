@@ -24,6 +24,7 @@ import casadi as ca
 import numpy as np
 
 from .plant import VehicleParams
+from .velocity_profile import V_MAX
 
 
 def slip_angles(x, p: VehicleParams):
@@ -67,7 +68,7 @@ class DynNMPCConfig:
     delta_max: float = 0.4189
     delta_rate_max: float = 3.2
     v_min: float = 1.0
-    v_max: float = 10.0
+    v_max: float = V_MAX
     alpha_frac: float = 0.8   # slip limit as a fraction of the peak slip angle
     r_a: float = 1e-4
     r_ddelta: float = 0.01    # steering-rate penalty; 1e-3 let the car flick into slides at 10 m/s on IMS and Zandvoort
