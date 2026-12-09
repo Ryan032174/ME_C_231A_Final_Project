@@ -77,7 +77,8 @@ def run_trial(trial, args):
         level = "prob" if label == "gaussian" else label
         belief = FrictionBelief(level, d_vis=args.vis,
                                 p_rain=0.0 if label == "gaussian" else args.p_rain,
-                                wet_factor=args.wet_factor, z=-ndtri(args.epsilon))
+                                wet_factor=args.wet_factor, z=-ndtri(args.epsilon),
+                                mixture_in_stage=args.mixture_in_stage)
         result = run(track, field, belief, sim, vp=vehicle)
         misses, queries = unseen_counts(result["log"], cfg, belief, field)
         row = dict(track=track.name, trial=trial, seed=args.seed, level=label,
@@ -126,6 +127,8 @@ def main():
     ap.add_argument("--terminal", choices=["none", "profile", "stop"], default="profile")
     ap.add_argument("--vis", type=float, default=3.0, help="visibility [m]")
     ap.add_argument("--p-rain", type=float, default=FrictionBelief.p_rain)
+    ap.add_argument("--mixture-in-stage", action="store_true",
+                    help="also use the mixture quantile for the stage (tire-model) friction")
     ap.add_argument("--wet-factor", type=float, default=FrictionBelief.wet_factor)
     ap.add_argument("--epsilon", type=float, default=ndtr(-FrictionBelief.z), help="lower-tail risk per stage")
     ap.add_argument("--jitter-frac", type=float, default=0.05,
