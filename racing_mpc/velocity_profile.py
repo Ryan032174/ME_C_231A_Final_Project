@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 
 G = 9.81
+V_MAX = 10.0  # [m/s] design top speed (F1TENTH scale); the single source for every v_max default
 
 
 def _lat_cap(kappa, mu, v_max):
@@ -21,7 +22,7 @@ def _ax_avail(v, kappa, mu):
     return np.sqrt(np.maximum((mu * G) ** 2 - (v ** 2 * kappa) ** 2, 0.0))
 
 
-def backward_pass(kappa, mu, ds, v_end=0.0, v_max=10.0):
+def backward_pass(kappa, mu, ds, v_end=0.0, v_max=V_MAX):
     """Max speed at each node such that the car can still follow the path to the end
     (and reach v_end there) using braking within the friction circle."""
     kappa, mu = np.asarray(kappa, float), np.asarray(mu, float)
@@ -33,12 +34,12 @@ def backward_pass(kappa, mu, ds, v_end=0.0, v_max=10.0):
     return v
 
 
-def terminal_speed(kappa, mu_b, ds, v_max=10.0):
+def terminal_speed(kappa, mu_b, ds, v_max=V_MAX):
     """v_safe at the first node of a look-ahead window ending at standstill."""
     return float(backward_pass(kappa, mu_b, ds, v_end=0.0, v_max=v_max)[0])
 
 
-def lap_profile(kappa, mu, ds, a_acc=9.51, v_max=10.0, n_iter=3):
+def lap_profile(kappa, mu, ds, a_acc=9.51, v_max=V_MAX, n_iter=3):
     """Closed-lap forward-backward profile (periodic). Returns v at each node."""
     kappa, mu = np.asarray(kappa, float), np.asarray(mu, float)
     n = len(kappa)

@@ -14,6 +14,8 @@ from types import SimpleNamespace
 import casadi as ca
 import numpy as np
 
+from .velocity_profile import V_MAX
+
 NP = SimpleNamespace(tanh=np.tanh, fmin=np.fmin, fmax=np.fmax)
 CA = SimpleNamespace(tanh=ca.tanh, fmin=ca.fmin, fmax=ca.fmax)
 
@@ -78,7 +80,7 @@ class FrictionField:
 SCENARIOS = ("baseline", "braking_rain")
 
 
-def biggest_braking_zone(track, v_max: float = 10.0, window: float = 25.0):
+def biggest_braking_zone(track, v_max: float = V_MAX, window: float = 25.0):
     """(s_brake_start, s_apex) of the largest speed drop in the dry friction-limited profile."""
     from .velocity_profile import lap_profile
     v = lap_profile(track.kap, np.ones_like(track.kap), track.ds, v_max=v_max)

@@ -22,6 +22,8 @@ from dataclasses import dataclass
 import casadi as ca
 import numpy as np
 
+from .velocity_profile import V_MAX
+
 TERMINALS = ("none", "profile", "stop")
 
 
@@ -35,7 +37,7 @@ class NMPCConfig:
     a_max: float = 9.51
     delta_max: float = 0.4189
     v_min: float = 0.5
-    v_max: float = 10.0
+    v_max: float = V_MAX
     r_a: float = 1e-4        # weight on (Delta a)^2
     r_delta: float = 1.0     # weight on (Delta delta)^2
     w_fric: float = 100.0    # penalties on slacks (exact-penalty, linear + quadratic)
