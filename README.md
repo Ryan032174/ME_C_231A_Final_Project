@@ -127,9 +127,11 @@ For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ �
 | `oracle` | true μ(s, t_b), broadcast every 1 s | same |
 | `map` | static prior map (misses the rain) | same |
 | `onboard` | the μ currently felt at the tires | floor μ_min = 0.4 |
-| `prob` | Lower 5% quantile of a dry/rain friction mixture, with distance-dependent uncertainty | same |
+| `prob` | lower 5% quantile of μ ~ N(μ̂_map, σ²), σ growing with distance past the frontier | lower 5% quantile of a dry/rain mixture (below) |
 
-At an unseen point with mapped friction m, the two Gaussian means are m and 0.5m. The wet mode has prior probability 0.20. Both modes use the original σ = min(0.4, hypot(0.02, 0.10d)), where d is metres beyond sight. We invert the weighted CDF at Φ(−1.645) and apply the 0.4 friction floor. This is the quantile of a distribution censored at 0.4. Within sight, `prob` keeps the measured μ minus 1.645 × 0.02, subject to the same floor. The wet probability and multiplier are modelling assumptions. The historical `prob` tables below used the single Gaussian, reproduced by `p_rain=0`.
+At an unseen point with mapped friction m, the two Gaussian means are m and 0.5m. The wet mode has prior probability 0.20. Both modes use the original σ = min(0.4, hypot(0.02, 0.10d)), where d is metres beyond sight. We invert the weighted CDF at Φ(−1.645) and apply the 0.4 friction floor. This is the quantile of a distribution censored at 0.4. Within sight, `prob` keeps the measured μ minus 1.645 × 0.02, subject to the same floor. The wet probability and multiplier are modelling assumptions. The historical `prob` tables below used the single Gaussian everywhere, reproduced by `p_rain=0`.
+
+**Why the mixture is used only for braking.** In the dynamic NMPC the stage friction is not only a constraint: it also sets the tire curve (cornering stiffness ∝ μ). Because the wet probability (0.20) exceeds ε = 5%, the mixture's 5% quantile always falls in the wet mode, about 0.47 on dry asphalt right in front of the car. Fed to the stages (`mixture_in_stage=True`, `--mixture-in-stage`), this is a model error, not a safety margin: at 0 m visibility the car left the track on the first corner in both trials (22 exit steps, DNF), while at 3 m it finished 0.6 s slower than the Gaussian (10.51 vs 9.90 s, 2 trials). A low friction estimate inside the tire model is therefore not conservative. The default keeps the Gaussian in the stages and applies the mixture to the terminal braking friction only. With the current σ growth the Gaussian braking quantile already reaches the 0.4 floor a few metres past the frontier, so in these runs the default `prob` gives the same laps as the old Gaussian (checked at 0 m and 3 m, 2 trials each).
 
 ### Paired rain experiment
 
