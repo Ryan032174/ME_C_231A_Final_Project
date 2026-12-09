@@ -335,9 +335,92 @@ def fig_speed(res, path, track="Oschersleben", vis="3m"):
     print(path)
 
 
+def robustness_tables(rob):
+    """Tables from scripts/robustness_rerun.ps1 (results/robustness), written to <rob>/tables."""
+    if not os.path.isdir(rob):
+        return
+    tables = os.path.join(rob, "tables")
+    os.makedirs(tables, exist_ok=True)
+
+    def cellv(f, lap, e):
+        return "DNF" if not f else f"{lap:.2f}" + (f" ({int(e)})" if e > 0 else "")
+
+    # R1 + final: paired rain placements, every track
+    rows = []
+    for p in sorted(glob.glob(os.path.join(rob, "mc_*", "summary.csv")) + glob.glob(os.path.join(rob, "..", "final", "mc_*", "summary.csv"))):
+        tag = os.path.basename(os.path.dirname(p))[3:]
+        if tag.startswith("mixture_stage"):
+            continue
+        tr, vis = (tag.split("_vis")[0], tag.split("_vis")[1]) if "_vis" in tag and not tag.startswith("vis") else ("synthetic", tag[3:])
+        d = pd.read_csv(p).set_index("level")
+        r = {"Track": tr, "Vis.": f"{vis} m"}
+        for lv in LEVELS:
+            if lv in d.index:
+                x = d.loc[lv]
+                lap = f"{x.mean_finished_flying_lap_s:.2f}" if np.isfinite(x.mean_finished_flying_lap_s) else "--"
+                r[lv] = f"{int(x.finishes)}/{int(x.trials)}, {int(x.track_exit_trials)}, {lap}"
+        rows.append(r)
+    if rows:
+        df = pd.DataFrame(rows)
+        df["o"] = df["Track"].map({t: i for i, t in enumerate(TRACK_ORDER)})
+        df = df.sort_values(["o", "Vis."], ascending=[True, False]).drop(columns="o").drop_duplicates()
+        tex_table(df, os.path.join(tables, "mc_all_tracks.tex"),
+                  "Paired rain placements on every track (5 per level): finished, placements with a track exit, "
+                  "mean flying lap [s] of the finishers.", "tab:mc-all", wide=True)
+
+    # R2: sensitivity
+    frames = [pd.read_csv(p) for p in sorted(glob.glob(os.path.join(rob, "sensitivity_*.csv")))]
+    if frames:
+        d = pd.concat(frames)
+        d["c"] = [cellv(f, l, e) for f, l, e in zip(d["finished"], d["lap_time"], d["n_track_exit"])]
+        tracks = [t for t in TRACK_ORDER if t in set(d["track"])]
+        rows = []
+        for v in dict.fromkeys(d["variant"]):
+            r = {"Setting": v.replace("_", " ")}
+            for tr in tracks:
+                for lv in LEVELS:
+                    x = d[(d["variant"] == v) & (d["track"] == tr) & (d["level"] == lv)]
+                    r[f"{tr[:4]}. {lv}"] = x["c"].iloc[0] if len(x) else "--"
+            rows.append(r)
+        tex_table(pd.DataFrame(rows), os.path.join(tables, "sensitivity.tex"),
+                  "Sensitivity to the hand-picked controller settings, one change at a time, 3 m visibility, rain, "
+                  "speed-profile set: flying lap [s], exit steps in brackets.", "tab:sensitivity", wide=True)
+
+    # R3: delay
+    frames = [pd.read_csv(p) for p in sorted(glob.glob(os.path.join(rob, "delay", "mismatch_*.csv")))]
+    if frames:
+        d = pd.concat(frames)
+        d["c"] = [cellv(f, l, e) for f, l, e in zip(d["finished"], d["lap_time"], d["n_track_exit"])]
+        names = {"nominal": "no delay", "delay": "50 ms", "delay_comp": "50 ms, compensated",
+                 "delay2_comp": "100 ms, compensated"}
+        tracks = [t for t in TRACK_ORDER if t in set(d["track"])]
+        rows = []
+        for case in [c for c in names if c in set(d["case"])]:
+            for lv in ("oracle", "onboard"):
+                r = {"Delay": names[case] if lv == "oracle" else "", "Level": lv}
+                for tr in tracks:
+                    x = d[(d["case"] == case) & (d["track"] == tr) & (d["level"] == lv)]
+                    r[tr] = x["c"].iloc[0] if len(x) else "--"
+                rows.append(r)
+        tex_table(pd.DataFrame(rows), os.path.join(tables, "delay.tex"),
+                  "Actuation delay with and without compensation (the NMPC solves from the state predicted through "
+                  "the queued commands): flying lap [s], exit steps in brackets.", "tab:delay", wide=False)
+
+    # R4: timing without contention
+    frames = [pd.read_csv(p).assign(track=os.path.basename(p)) for p in glob.glob(os.path.join(rob, "timing", "sweep_*.csv"))]
+    if frames:
+        d = pd.concat(frames)
+        rows = [{"Level": lv, "Mean [ms]": f"{s['mean_solve_ms'].mean():.0f}", "Worst [ms]": f"{s['max_solve_ms'].max():.0f}",
+                 "Failed": int(s["n_solver_fail"].sum())} for lv in LEVELS for s in [d[d["level"] == lv]] if len(s)]
+        tex_table(pd.DataFrame(rows), os.path.join(tables, "timing_single.tex"),
+                  "IPOPT solve times with one run at a time (control period 50 ms).", "tab:timing-single", wide=False)
+    print(tables)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--results", default="results/final")
+    ap.add_argument("--robustness", default="results/robustness", help="output of scripts/robustness_rerun.ps1")
     a = ap.parse_args()
     figs, tables = os.path.join(a.results, "figures"), os.path.join(a.results, "tables")
     os.makedirs(figs, exist_ok=True)
@@ -361,6 +444,7 @@ def main():
     lmpc_table(a.results, tables)
     feasibility_summary(a.results, os.path.join(tables, "feasibility_summary.tex"))
     fig_speed(a.results, os.path.join(figs, "speed_oschersleben_vis3.png"))
+    robustness_tables(a.robustness)
 
 
 if __name__ == "__main__":

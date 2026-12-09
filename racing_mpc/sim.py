@@ -28,6 +28,7 @@ class SimConfig:
     lookahead_ds: float = 0.25
     verbose: bool = False
     input_delay: int = 0        # control periods between a solve and its actuation (model mismatch; 0 = none)
+    delay_comp: bool = False    # predict the state through the commands still in the actuation queue before solving
     nmpc: NMPCConfig | DynNMPCConfig = field(default_factory=NMPCConfig)
 
 
@@ -44,6 +45,7 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
     vp = vp or VehicleParams()
     plant = Plant(plant_vp or vp)
     pending = []  # commands waiting for actuation (input_delay)
+    model_plant = Plant(vp)  # the NMPC's own model, used only for delay compensation
     dyn = isinstance(c, DynNMPCConfig)
     lmpc = dyn and c.terminal == "lmpc"
     if lmpc:
@@ -138,6 +140,13 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         v = float(np.hypot(x[3], x[4]))
         mu_felt = float(fric.mu(s, t))
 
+        x_true, s_true, ey_true = x, s, ey
+        if cfg.delay_comp and pending:
+            # Delay compensation: the commands in `pending` will act before this solve's command does,
+            # so solve from the state predicted (nominal model, felt friction) after they have acted.
+            for u_q in pending:
+                x = model_plant.step(x, u_q, cfg.dt, lambda X, Y, dt_off: mu_felt)
+            s, ey = track.to_frenet(x[0], x[1], s)
         nodes = s + c.ds * np.arange(c.N + 1)
         mids = nodes[:-1] + c.ds / 2
         kap = track.kappa(mids)
@@ -177,6 +186,8 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         res = mpc.solve(x_mpc, kap, mu_stage, wl, wr, u_prev, vmax2, shift=shift, **({"ss": ss} if use_lmpc else {}))
         last_mpc = mpc
         s_last_solve = s
+        delta_solve = x[6]  # steering angle the solve started from (predicted when compensating)
+        x, s, ey = x_true, s_true, ey_true  # back to the measured state for actuation, logging and the plant
         if res["ok"]:
             u = res["u"]
             last_plan, t_plan = res["U"], t
@@ -191,7 +202,7 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
             else:
                 u = np.array([-0.3 * float(mu_stage[0]) * c.g, 0.0])
         u_mpc = u
-        u = to_plant(u_mpc, x[6])
+        u = to_plant(u_mpc, delta_solve)
         pending.append(u)
         u = pending.pop(0) if len(pending) > cfg.input_delay else np.array([0.0, x[6]])  # hold until the first command arrives
         pred.append((t, res["X"]))

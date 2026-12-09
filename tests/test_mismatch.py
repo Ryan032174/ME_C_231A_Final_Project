@@ -25,3 +25,17 @@ def test_one_step_delay_holds_the_first_command():
     a, d = _run(), _run(delay=1)
     assert d["a"][0] == 0.0 and a["a"][0] != 0.0
     np.testing.assert_allclose(d["a"][1], a["a"][0], atol=0.5)  # same plan, applied one period later
+
+
+def test_delay_compensation_runs_and_is_off_by_default():
+    from racing_mpc.sim import SimConfig as SC
+    assert SC().delay_comp is False
+    log = _run_comp()
+    assert len(log["t"]) > 5
+
+
+def _run_comp():
+    track = synthetic_track()
+    field = default_field(track.L, rain=True, scenario="braking_rain", track=track)
+    sim = SimConfig(nmpc=DynNMPCConfig(terminal="profile"), v0=3.0, t_max=0.5, input_delay=2, delay_comp=True)
+    return run(track, field, FrictionBelief("oracle", d_vis=3.0), sim)["log"]
