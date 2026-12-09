@@ -327,6 +327,17 @@ Flying lap [s] at 3 m visibility, speed-profile terminal set (exit steps in brac
 - Paired rain placements (5 per level): the oracle finishes all 20; onboard 18 of 20 (both DNFs at 0 m) and touches the edge on Oschersleben in 4 of 5 placements; the map finishes 3 of 5 on the synthetic track at 3 m and none on Oschersleben.
 - Mean solve time 87–109 ms (8 runs in parallel), above the 50 ms control period on this laptop.
 
+### Reproducibility on a second machine (Dec 9)
+
+The 3 m speed-profile runs of the synthetic track and Oschersleben were rerun on a second machine (Linux, different CPU) from the same code. Flying lap [s], exit steps in brackets, report laptop vs second machine:
+
+| | oracle | map | onboard | prob |
+|---|---|---|---|---|
+| synthetic | 9.98 / 9.71 | 10.30 (15) / 10.34 (15) | 9.65 / 9.64 | 10.03 / 10.01 |
+| Oschersleben | 29.35 / 29.56 | DNF / DNF | 29.66 / 29.80 | DNF / 31.53 (16) |
+
+Outcomes match for oracle, map and onboard; lap times differ by up to 0.27 s (IPOPT and floating-point differences change the iterates, and closed-loop runs amplify them). Prob on Oschersleben is the one outcome that flips (DNF vs finishing with exits), consistent with it being marginal there. All report numbers come from the report laptop.
+
 ## First results (kinematic model, `baseline` scenario, rain on, `mu_scale = 0.75`)
 
 Flying lap times [s]. The god's-eye OCP gives 10.56 s. Figures and CSV are in `docs/figures/`.
