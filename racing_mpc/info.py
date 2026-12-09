@@ -7,9 +7,11 @@ friction (perception).  Beyond the frontier the level decides:
   map      : prior static map (terrain patches, no rain)
   onboard  : stages assume the friction felt at the tires now; the terminal
              braking set uses mu_floor (the only value that is always safe)
-  prob     : lower friction quantile of a dry/rain mixture beyond sight. Each mode
-             uses the existing distance-dependent standard deviation. Within sight
-             keep the measured friction and its original one-sided error margin.
+  prob     : beyond sight, mu ~ N(mu_map, sigma^2) with sigma growing with distance;
+             stages use its lower 5% quantile. Terminal braking uses the lower 5%
+             quantile of a dry/rain mixture (James's prior), so possible rain beyond
+             sight only lowers the speed cap, not the tire model. Within sight keep
+             the measured friction and its one-sided error margin.
 
 Two outputs per call:
   stage_mu : friction radius for the stage constraints of the NMPC
@@ -17,7 +19,7 @@ Two outputs per call:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.special import ndtr
@@ -39,6 +41,7 @@ class FrictionBelief:
     z: float = 1.645             # eps = 5 %
     p_rain: float = 0.20         # prior wet probability at an unseen location
     wet_factor: float = 0.50     # wet-mode mean as a fraction of the static map
+    mixture_in_stage: bool = False  # True: also feed the mixture quantile to the stage (tire-model) friction
 
     def __post_init__(self):
         assert self.level in LEVELS, self.level
@@ -85,6 +88,17 @@ class FrictionBelief:
         return self._rain_quantile(dry, sigma)
 
     def stage_mu(self, s, s_car, t, field, mu_felt):
+        """Friction for the NMPC stages. In the dynamic NMPC this value also sets the tire
+        curve (cornering stiffness scales with mu), so a low quantile on dry asphalt is a
+        model error, not a safety margin. By default `prob` therefore uses the single
+        Gaussian here and keeps the rain mixture for the terminal braking friction."""
+        if self.level == "prob" and not self.mixture_in_stage and self.p_rain > 0:
+            return replace(self, p_rain=0.0).quantile_mu(s, s_car, t, field, mu_felt)
+        return self.quantile_mu(s, s_car, t, field, mu_felt)
+
+    def quantile_mu(self, s, s_car, t, field, mu_felt):
+        """Belief friction: measured within sight, the level's model beyond it (prob: the
+        lower quantile of the dry/rain mixture)."""
         s = np.asarray(s, float)
         beyond = self._beyond(s, s_car)
         seen = beyond == 0
@@ -102,4 +116,4 @@ class FrictionBelief:
             s = np.asarray(s, float)
             seen = self._beyond(s, s_car) <= 0
             return np.where(seen, np.maximum(field.mu(s, t), self.mu_floor), self.mu_floor)
-        return self.stage_mu(s, s_car, t, field, mu_felt)
+        return self.quantile_mu(s, s_car, t, field, mu_felt)
