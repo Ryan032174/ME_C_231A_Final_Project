@@ -7,7 +7,7 @@ Cases (plant only; the NMPC always uses the nominal VehicleParams):
   nominal       no mismatch
   tire_soft     Pacejka stiffness B -15%   (less cornering stiffness than modelled)
   tire_stiff    Pacejka stiffness B +15%
-  mass          m and Iz +10%              (e.g. an extra payload)
+  mass          m +10%, Iz unchanged       (payload near the axles; m and Iz scaled together cancel)
   delay         one control period (50 ms) between solve and actuation
   kin_model     kinematic NMPC on the dynamic plant (structural model mismatch)
 
@@ -36,7 +36,7 @@ CASES = {
     "nominal": dict(plant=NOM),
     "tire_soft": dict(plant=replace(NOM, B=NOM.B * 0.85)),
     "tire_stiff": dict(plant=replace(NOM, B=NOM.B * 1.15)),
-    "mass": dict(plant=replace(NOM, m=NOM.m * 1.10, Iz=NOM.Iz * 1.10)),
+    "mass": dict(plant=replace(NOM, m=NOM.m * 1.10)),  # Iz unchanged: scaling both would cancel exactly
     "delay": dict(plant=NOM, delay=1),
     "kin_model": dict(plant=NOM, model="kin"),
 }

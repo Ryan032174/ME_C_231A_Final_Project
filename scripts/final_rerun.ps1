@@ -5,10 +5,12 @@
 #
 # Writes everything under results\final\ (a new folder, so nothing older is overwritten).
 # Safe to restart: each step is skipped if its output already exists.
+# Run it from a normal PowerShell window without redirecting its output (no "> log.txt", no "2>&1");
+# for a log, run Start-Transcript first. Python warnings on stderr do not stop it; a failing step does.
 # Needs ..\f1tenth_racetracks next to the repo (see README, "Real tracks").
 param([int]$Jobs = 8)
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"   # native stderr must not abort; failures are caught via $LASTEXITCODE
 $out = "results\final"
 New-Item -ItemType Directory -Force -Path $out, "$out\runs" | Out-Null
 $tracks = @("", "Oschersleben", "IMS", "Montreal", "Spielberg", "Zandvoort")
@@ -42,6 +44,12 @@ foreach ($t in @("", "Oschersleben")) {
     }
 }
 
+# E2b: James's mixture prior inside the stage friction (the variant that is not the default), synthetic, 2 trials
+foreach ($v in @(3, 0)) {
+    $dir = "$out\mc_mixture_stage_vis$v"
+    Step "$dir\summary.csv" { python scripts/run_rain_mc.py --trials 2 --seed 231 --jobs $Jobs --vis $v --levels gaussian prob --mixture-in-stage --out $dir } "E2b mixture in stage, vis $v"
+}
+
 # E3: plant-model mismatch (synthetic and Oschersleben)
 foreach ($t in @("", "Oschersleben")) {
     $name = if ($t) { $t } else { "synthetic" }
@@ -52,9 +60,23 @@ foreach ($t in @("", "Oschersleben")) {
 Step "$out\lmpc_oracle\lmpc_oracle_laps8_rain5__nmpc.npz" { python scripts/run_lmpc.py --laps 8 --rain-lap 5 --level oracle --with-nmpc --out "$out\lmpc_oracle" } "LMPC oracle"
 Step "$out\lmpc_onboard_vis3\lmpc_onboard_laps8_rain5__nmpc.npz" { python scripts/run_lmpc.py --laps 8 --rain-lap 5 --level onboard --vis 3 --with-nmpc --out "$out\lmpc_onboard_vis3" } "LMPC onboard 3 m"
 
-# Feasibility statistics and report figures
+# Plant validation (Jad's checks)
+Step "$out\plant_validation\summary.csv" { python scripts/validate_plant.py --out-dir "$out\plant_validation" } "plant validation"
+
+# LMPC runs next to the grid runs, so the feasibility check and the replay export see them
+Get-ChildItem "$out\lmpc_*\lmpc_*.npz" | ForEach-Object {
+    $dest = Join-Path "$out\runs" $_.Name
+    if (-not (Test-Path $dest)) { Copy-Item $_.FullName $dest }
+}
+
+# Feasibility statistics (grid + LMPC runs) and report figures (always regenerated: cheap)
 Step "$out\feasibility.csv" { python scripts/feasibility_check.py --results "$out\runs" --csv "$out\feasibility.csv" } "feasibility check"
-Step "$out\figures" { python scripts/make_report_figures.py --results $out } "report figures"
-# 3D replay scenes for the video (regenerated files in results\replays; open viewer\replay.html)
-python scripts/export_replay.py --all --runs "$out\runs"
+Write-Host "run   report figures"
+python scripts/make_report_figures.py --results $out
+if ($LASTEXITCODE -ne 0) { throw "failed: report figures" }
+# 3D replay scenes for the video, synthetic and Oschersleben only (keeps the files small).
+# This rewrites results\replays (index.js lists only these scenes); those are generated viewer files, not results.
+Write-Host "run   replay export"
+python scripts/export_replay.py --all --runs "$out\runs" --tracks synthetic Oschersleben
+if ($LASTEXITCODE -ne 0) { throw "failed: replay export" }
 Write-Host "done: $out"

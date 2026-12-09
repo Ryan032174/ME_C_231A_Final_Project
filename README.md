@@ -131,7 +131,11 @@ For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ �
 
 At an unseen point with mapped friction m, the two Gaussian means are m and 0.5m. The wet mode has prior probability 0.20. Both modes use the original σ = min(0.4, hypot(0.02, 0.10d)), where d is metres beyond sight. We invert the weighted CDF at Φ(−1.645) and apply the 0.4 friction floor. This is the quantile of a distribution censored at 0.4. Within sight, `prob` keeps the measured μ minus 1.645 × 0.02, subject to the same floor. The wet probability and multiplier are modelling assumptions. The historical `prob` tables below used the single Gaussian everywhere, reproduced by `p_rain=0`.
 
-**Why the mixture is used only for braking.** In the dynamic NMPC the stage friction is not only a constraint: it also sets the tire curve (cornering stiffness ∝ μ). Because the wet probability (0.20) exceeds ε = 5%, the mixture's 5% quantile always falls in the wet mode, about 0.47 on dry asphalt right in front of the car. Fed to the stages (`mixture_in_stage=True`, `--mixture-in-stage`), this is a model error, not a safety margin: at 0 m visibility the car left the track on the first corner in both trials (22 exit steps, DNF), while at 3 m it finished 0.6 s slower than the Gaussian (10.51 vs 9.90 s, 2 trials). A low friction estimate inside the tire model is therefore not conservative. The default keeps the Gaussian in the stages and applies the mixture to the terminal braking friction only. With the current σ growth the Gaussian braking quantile already reaches the 0.4 floor a few metres past the frontier, so in these runs the default `prob` gives the same laps as the old Gaussian (checked at 0 m and 3 m, 2 trials each).
+**Why the mixture is not in the stage friction, and what that means for `prob`.** In the dynamic NMPC the stage friction is not only a constraint: it also sets the tire curve (cornering stiffness ∝ μ). Because the wet probability (0.20) exceeds ε = 5%, the mixture's 5% quantile always falls in the wet mode, about 0.47 on dry asphalt right past the frontier. Fed to the stages (`mixture_in_stage=True`, `--mixture-in-stage`), it lowers the modelled tire stiffness rather than adding margin: at 0 m visibility the car left the track on the first corner in both trials (22 exit steps, DNF), while at 3 m it finished 0.6 s slower than the Gaussian (10.51 vs 9.90 s, 2 trials). The default therefore keeps the Gaussian in the stages and uses the mixture only for the terminal braking friction.
+
+Two consequences:
+- **The mixture changes nothing in our runs.** The braking window starts at the horizon end, 15 m ahead. For visibility up to about 11 m every window point is at least 3.6 m past sight, where both the Gaussian and the mixture quantile sit at the 0.4 floor; at full visibility nothing is unseen. So `prob` gives the same laps as the old Gaussian (checked at 0 m and 3 m, 2 trials each), and its braking friction equals onboard's floor.
+- **The default Gaussian has the same weakness, further out.** Its stage friction drops from about 0.97 at the frontier to the 0.4 floor about 2–4 m past it, so over most of the unseen horizon `prob` also feeds a low μ into the tire model. That is a likely contributor to `prob`'s exits and DNFs at short visibility (not isolated). A cleaner design would give the stages a best estimate (e.g. the map mean) and keep low quantiles for μ_b only; that changes `prob`'s results, so it is left for after the report.
 
 ### Paired rain experiment
 
@@ -214,16 +218,16 @@ $d$ is the distance past the visibility limit; within visibility every level use
 4. **A4, known geometry:** the 40 m of track past the horizon is known; in our setup the track map is exact and only friction is uncertain.
 5. **A5, lateral feasibility:** the car can follow the track's curvature at the terminal speed; only speed is constrained at the horizon end, not $e_y$ or $e_\psi$.
 
-**Why.** If $v_N \le v_{\text{safe}}(s_N)$, the braking profile above is a feasible continuation (A2, A4, A5). Shift the plan by one node and append one step of that profile: the new terminal node lies on the profile, and its own 40 m window reaches further, so its cap is at least as high. The new problem therefore has a feasible point with zero terminal slack (A1, A3).
+**Why.** If $v_N \le v_{\text{safe}}(s_N)$, the braking profile above is a feasible continuation (A2, A4, A5). Shift the plan by the distance the car travelled in one control period ($v\,dt$, 0.15–0.5 m, at most one node) and continue along that profile: the new terminal node lies on the profile, and its own 40 m window reaches further, so its cap is at least as high. The new problem therefore has a feasible point with zero terminal slack (A1, A3).
 
 **Which levels satisfy the assumptions.**
 
 | Level | A2 (conservative μ_b) | A3 (no downward revision) | Guarantee holds? |
 |---|---|---|---|
-| oracle | yes (true μ) | no: a broadcast can lower μ_b when rain arrives | between broadcasts only |
+| oracle | no: between broadcasts the last broadcast overestimates μ while rain spreads | no: a broadcast lowers μ_b when rain arrives | no; only while friction is not changing |
 | map | no: dry map in the rain | yes (static) | no; this is why map crashes with or without the set |
-| onboard | yes: floor 0.4 is below every friction in our scenarios (rain gives 0.5) | yes beyond sight (constant floor) | yes, under A1 |
-| prob | only if $\hat\mu - z\sigma \le \mu_{\text{true}}$; fails in rain the map misses | yes | no; chance-constrained, so only a probability statement |
+| onboard | yes: floor 0.4 is below every friction in our scenarios (rain gives 0.5) | yes when visibility < 15 m (the whole window is past sight, at the constant floor); at full visibility the window uses the true μ, which drops when rain arrives | yes for visibility < 15 m, under A1 |
+| prob | when visibility ≲ 11 m, yes: the whole window is ≥ 3.6 m past sight, where both the Gaussian and the mixture quantile are at the 0.4 floor. Otherwise only if $\hat\mu - z\sigma \le \mu_{\text{true}}$ | yes | for visibility ≲ 11 m, as onboard ($\mu_b$ is the same floor); prob then differs from onboard only in its stage friction |
 
 **What is not claimed.**
 
@@ -496,17 +500,17 @@ Same plant, scenario and belief (synthetic, oracle, speed-profile set, 3 m, rain
 | none | 9.71 | 9.64 |
 | Pacejka B −15% | 9.66 | 9.66 |
 | Pacejka B +15% | 10.27 | 10.03 |
-| m, I_z +10% | 9.66 | 9.60 |
+| m +10% (I_z unchanged; scaling both cancels exactly in this plant) | 9.58 | 9.55 |
 | 50 ms input delay (one control period) | DNF (53) | DNF (111) |
 | kinematic NMPC on the dynamic plant | 12.02 (19) | 12.01 (11) |
 
-Tire and mass errors of this size cost at most 0.6 s and cause no exits. An unmodelled one-period delay makes both levels leave the track: the controller has no delay compensation, which is a limitation to state in the report. These runs are from a second machine; `scripts/final_rerun.ps1` repeats them on the report machine.
+Tire and mass errors of this size change the lap by at most 0.6 s and cause no exits. An unmodelled one-period delay makes both levels leave the track: the controller has no delay compensation, which is a limitation to state in the report. These runs are from a second machine; `scripts/final_rerun.ps1` repeats them on the report machine. Differences below about 0.2 s (e.g. B −15% vs none) are run-to-run noise.
 
 ## Open problems (next steps)
 
 1. **LMPC.** Rain is handled since the steering fix, and the dry pace is mostly back (9.32 s vs the 9.24 s benchmark on Dec 6). Still open: LMPC on the real tracks.
 2. **Prob level.** Rerun the paired rain experiment on the frozen controller for the report.
 3. **Show the terminal set's value differently.** After the steering fix the oracle finishes without it, and it does not keep the map level on track. Candidates: harsher scenarios (rain beyond sight on a fast corner), a terminal set built from the onboard floor for every level, or the feasibility argument itself.
-4. **Error bars.** Lap times vary by up to about 0.4 s between near-identical runs on the synthetic track; repeat runs with perturbed rain placement before comparing small gaps.
+4. **Error bars.** Lap times vary by up to about 0.4 s between near-identical runs; report the spread from the paired rain placements (`results/final/mc_*`, step E2 of `scripts/final_rerun.ps1`) before comparing small gaps.
 5. **Freeze the controller and rerun every grid once** before the report, on one machine, with `--save-runs` so every configuration can be replayed. Every solver or penalty fix so far has shifted the numbers.
-6. **Plant validation.** Compare with F1TENTH Gym in the linear tire range and add friction-limit tests (Known issues 6).
+6. **Plant validation.** `scripts/validate_plant.py` checks braking and a trimmed corner against analytical values. Still open: tests at the friction limit and a comparison with F1TENTH Gym in the linear tire range (Known issues 6).

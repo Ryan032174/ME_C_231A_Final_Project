@@ -2,7 +2,8 @@
 
     python scripts/make_report_figures.py --results results/final
 
-Reads   <results>/sweep_*.csv, mc_*/summary.csv, mismatch/mismatch_*.csv, lmpc_*/*.json, feasibility.csv
+Reads   <results>/sweep_*.csv, mc_*/summary.csv, mismatch/mismatch_*.csv, lmpc_*/*.json (+ __nmpc.npz),
+        feasibility.csv, runs/run_*.npz
 Writes  <results>/figures/*.png and <results>/tables/*.tex (booktabs). Missing inputs are skipped.
 Every figure has a table with the same numbers, so the colors never carry information alone.
 """
@@ -102,7 +103,7 @@ def fig_gap(d, vis, path):
         return
     fig, ax = plt.subplots(figsize=(7.0, 2.8), layout="constrained")
     w = 0.8 / len(LEVELS)
-    top = np.nanmax(sel["gap"]) if np.isfinite(sel["gap"]).any() else 1.0
+    top = max(np.nanmax(sel["gap"]), 0.1) if np.isfinite(sel["gap"]).any() else 1.0
     for j, lv in enumerate(LEVELS):
         for i, tr in enumerate(tracks):
             x = sel[(sel["track"] == tr) & (sel["level"] == lv)]
@@ -117,7 +118,8 @@ def fig_gap(d, vis, path):
                     ax.bar(np.nan, np.nan, color=COLORS[lv], label=lv)
     ax.set_xticks(range(len(tracks)), tracks)
     ax.set_ylabel("flying lap − god's-eye [s]", color=INK)
-    ax.set_ylim(min(0, np.nanmin(sel["gap"])) * 1.1, top * 1.25)
+    low = np.nanmin(sel["gap"]) if np.isfinite(sel["gap"]).any() else 0.0
+    ax.set_ylim(min(0.0, low) * 1.1, top * 1.25)
     ax.axhline(0, color=INK2, linewidth=0.8)
     ax.set_title(f"Lap-time cost of each information level (speed-profile terminal set, {vis_txt(vis)} visibility)",
                  fontsize=9, color=INK, loc="left")
@@ -159,19 +161,46 @@ def fig_vis(d, path):
 
 
 def mc_table(res, tables):
-    rows = []
+    """Rows: level. Columns: one per Monte Carlo run (track, visibility): finishes and mean lap of finishers."""
+    runs = {}
     for p in sorted(glob.glob(os.path.join(res, "mc_*", "summary.csv"))):
         tag = os.path.basename(os.path.dirname(p))[3:]
+        if tag.startswith("mixture_stage"):
+            continue
+        name = (tag.split("_vis")[0] if "_vis" in tag else "synthetic") + ", " + tag.split("vis")[-1] + " m"
+        runs[name] = pd.read_csv(p).set_index("level")
+    if not runs:
+        return
+    rows = []
+    levels = [lv for lv in LEVELS + ["gaussian"] if any(lv in d.index for d in runs.values())]
+    for lv in levels:
+        r = {"Level": lv}
+        for name, d in runs.items():
+            if lv not in d.index:
+                r[name] = "--"
+                continue
+            x = d.loc[lv]
+            lap = f"{x.mean_finished_flying_lap_s:.2f}" if np.isfinite(x.mean_finished_flying_lap_s) else "--"
+            r[name] = f"{int(x.finishes)}/{int(x.trials)}, {lap}"
+        rows.append(r)
+    tex_table(pd.DataFrame(rows), os.path.join(tables, "monte_carlo.tex"),
+              "Paired rain placements (rain start within $\\pm5\\%$ of a lap, strength 0.45--0.55): runs "
+              "finished out of trials, and mean flying lap [s] of the finishers. Exit rates with exact 95\\% "
+              "intervals are in mc\\_*/summary.csv.", "tab:mc")
+
+
+def mixture_table(res, tables):
+    rows = []
+    for p in sorted(glob.glob(os.path.join(res, "mc_mixture_stage_vis*", "summary.csv"))):
+        vis = p.split("mc_mixture_stage_vis")[1].split(os.sep)[0]
         for r in pd.read_csv(p).itertuples():
-            rows.append({"Run": tag.replace("_", " "), "Level": r.level, "Finishes": f"{r.finishes}/{r.trials}",
-                         "Mean lap [s]": f"{r.mean_finished_flying_lap_s:.2f}" if np.isfinite(r.mean_finished_flying_lap_s) else "--",
-                         "Exit rate (95% CI)": f"{r.track_exit_rate:.2f} [{r.track_exit_95lo:.2f}, {r.track_exit_95hi:.2f}]",
-                         "Friction misses": f"{100 * r.mean_unseen_miss_rate:.1f}%"})
+            lap = f"{r.mean_finished_flying_lap_s:.2f}" if np.isfinite(r.mean_finished_flying_lap_s) else "--"
+            rows.append({"Visibility": f"{vis} m", "Stage friction": "Gaussian" if r.level == "gaussian" else "mixture",
+                         "Finished": f"{r.finishes}/{r.trials}", "Mean lap [s]": lap})
     if rows:
-        tex_table(pd.DataFrame(rows), os.path.join(tables, "monte_carlo.tex"),
-                  "Paired rain placements (5 trials per level): finishes, mean flying lap of finishers, "
-                  "share of trials with a track exit (exact 95\\% interval), and share of hidden stage-friction "
-                  "values above the truth.", "tab:mc")
+        tex_table(pd.DataFrame(rows), os.path.join(tables, "mixture_stage.tex"),
+                  "prob with the dry/wet mixture quantile in the stage friction (synthetic, 2 paired trials).",
+                  "tab:mixture")
 
 
 def mismatch_table(res, tables):
@@ -179,32 +208,121 @@ def mismatch_table(res, tables):
     if not frames:
         return
     d = pd.concat(frames)
+    names = {"nominal": "none", "tire_soft": "tire B $-15\\%$", "tire_stiff": "tire B $+15\\%$",
+             "mass": "$m$ $+10\\%$", "delay": "50 ms delay", "kin_model": "kinematic NMPC"}
     d["cellv"] = [("DNF" if not f else f"{l:.2f}" + (f" ({int(e)})" if e > 0 else ""))
                   for f, l, e in zip(d["finished"], d["lap_time"], d["n_track_exit"])]
-    names = {"nominal": "none", "tire_soft": "tire B $-15\\%$", "tire_stiff": "tire B $+15\\%$",
-             "mass": "$m, I_z$ $+10\\%$", "delay": "50 ms delay", "kin_model": "kinematic NMPC"}
-    t = d.pivot_table(index=["track", "case"], columns="level", values="cellv", aggfunc="first").reset_index()
-    t.columns.name = None
-    t["order"] = t["case"].map({c: i for i, c in enumerate(names)})
-    t = t.sort_values(["track", "order"]).drop(columns="order")
-    t["case"] = t["case"].map(names)
-    t = t.rename(columns={"track": "Track", "case": "Plant change"})
-    t = t[[c for c in ["Track", "Plant change"] + LEVELS if c in t.columns]]
-    tex_table(t, os.path.join(tables, "mismatch.tex"),
-              "Plant-model mismatch at 3 m visibility with rain (flying lap [s], exit steps in brackets). "
-              "The NMPC keeps its nominal model.", "tab:mismatch")
+    tracks = [t for t in TRACK_ORDER if t in set(d["track"])]
+    rows = []
+    for case in [c for c in names if c in set(d["case"])]:
+        r = {"Plant change": names[case]}
+        for tr in tracks:
+            for lv in ("oracle", "onboard"):
+                x = d[(d["case"] == case) & (d["track"] == tr) & (d["level"] == lv)]
+                r[f"{tr} {lv}" if len(tracks) > 1 else lv] = x["cellv"].iloc[0] if len(x) else "--"
+        rows.append(r)
+    tex_table(pd.DataFrame(rows), os.path.join(tables, "mismatch.tex"),
+              "Plant-model mismatch at 3 m visibility with rain: flying lap [s], exit steps in brackets "
+              f"({', '.join(tracks)}). The NMPC keeps its nominal model.", "tab:mismatch")
 
 
 def lmpc_table(res, tables):
     rows = []
     for p in sorted(glob.glob(os.path.join(res, "lmpc_*", "*.json"))):
         j = json.load(open(p))
+        nm = p[:-5] + "__nmpc.npz"
+        nlaps = json.loads(str(np.load(nm, allow_pickle=True)["meta"]))["lap_times"] if os.path.exists(nm) else []
         rows.append({"Run": os.path.basename(os.path.dirname(p))[5:].replace("_", " "),
-                     "Laps [s]": ", ".join(f"{x:.2f}" for x in j["lap_times"]),
+                     "LMPC laps [s]": ", ".join(f"{x:.2f}" for x in j["lap_times"]),
+                     "NMPC, same laps [s]": ", ".join(f"{x:.2f}" for x in nlaps) or "--",
                      "God's-eye dry/wet [s]": f"{j['bench_dry']:.2f} / {j['bench_wet']:.2f}" if j.get("bench_wet") else f"{j['bench_dry']:.2f}"})
     if rows:
         tex_table(pd.DataFrame(rows), os.path.join(tables, "lmpc.tex"),
-                  "LMPC lap times, rain from lap 5 (synthetic track).", "tab:lmpc")
+                  "LMPC and the speed-profile NMPC on the same laps and friction, rain from lap 5 (synthetic track).", "tab:lmpc")
+
+
+def terminal_table(d, vis, path):
+    """One table: every track x terminal set at one visibility."""
+    sel = d[np.isclose(d["d_vis"], vis)]
+    if sel.empty:
+        return
+    rows = []
+    for tr in [t for t in TRACK_ORDER if t in set(sel["track"])]:
+        for term in ("profile", "none", "stop"):
+            s = sel[(sel["track"] == tr) & (sel["terminal"] == term)]
+            if s.empty:
+                continue
+            r = {"Track": tr, "Terminal": term}
+            for lv in LEVELS:
+                x = s[s["level"] == lv]
+                r[lv] = cell(x.iloc[0]) if len(x) else "--"
+            rows.append(r)
+    tex_table(pd.DataFrame(rows), path,
+              f"Flying lap [s] (exit steps in brackets) for each terminal set, {vis_txt(vis)} visibility.",
+              f"tab:terminals-{vis_txt(vis).replace(' m', '')}")
+
+
+def timing_table(d, path):
+    rows = []
+    for lv in LEVELS:
+        s = d[d["level"] == lv]
+        if len(s):
+            rows.append({"Level": lv, "Mean [ms]": f"{s['mean_solve_ms'].mean():.0f}",
+                         "Worst [ms]": f"{s['max_solve_ms'].max():.0f}",
+                         "Failed": int(s["n_solver_fail"].sum())})
+    if rows:
+        tex_table(pd.DataFrame(rows), path,
+                  "IPOPT solve times over all grid runs (control period 50 ms; failed = solves that fell back to the previous plan). Runs were executed several "
+                  "at a time on one laptop, so times include CPU contention.", "tab:timing")
+
+
+def feasibility_summary(res, path):
+    p = os.path.join(res, "feasibility.csv")
+    if not os.path.exists(p):
+        return
+    f = pd.read_csv(p)
+    fin = f[f["finished"] & (f["terminal"] == "profile")]
+    used, steps = int(fin["terminal_slack_steps"].sum()), int(fin["terminal_steps"].sum())
+    lm = f[f["terminal"] == "lmpc"]
+    text = (f"Over the {len(fin)} finishing speed-profile runs, the terminal slack exceeded $10^{{-3}}$ on "
+            f"{used} of {steps} solves ({100 * used / max(steps, 1):.2f}\\%).")
+    if len(lm):
+        u, n = int(lm["terminal_slack_steps"].sum()), int(lm["terminal_steps"].sum())
+        text += f" LMPC used its safe-set slack on {u} of {n} LMPC steps ({100 * u / max(n, 1):.0f}\\%)."
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text + "\n")
+    print(path)
+
+
+def fig_speed(res, path, track="Oschersleben", vis="3m"):
+    """Speed along the flying lap for oracle, map and onboard on one track, rain zone shaded."""
+    import matplotlib.pyplot as plt
+    runs = {lv: os.path.join(res, "runs", f"run_{track}_dyn_{lv}_profile_vis{vis}_rain.npz") for lv in ("oracle", "map", "onboard")}
+    runs = {k: v for k, v in runs.items() if os.path.exists(v)}
+    if not runs:
+        return
+    fig, ax = plt.subplots(figsize=(7.0, 2.4), layout="constrained")
+    for lv, p in runs.items():
+        z = np.load(p, allow_pickle=True)
+        L = float(z["track_L"])
+        s, v, mu = z["log_s"], z["log_v"], z["log_mu_true"]
+        lap2 = (s >= L) & (s < 2 * L)
+        if not lap2.any():  # DNF before the flying lap: show where it ended
+            lap2 = s >= 0
+        ax.plot(s[lap2] % L, v[lap2], color=COLORS[lv], linewidth=2, label=lv)
+        if lv == "oracle":
+            wet = (mu < 0.7) & lap2
+            for x in (s[wet] % L):
+                ax.axvspan(x - 0.2, x + 0.2, color="#bcd7f5", alpha=0.25, linewidth=0)
+    ax.set_xlabel("arc length on the lap [m]", color=INK)
+    ax.set_ylabel("speed [m/s]", color=INK)
+    ax.set_title(f"{track}, {vis.replace('m', ' m')} visibility, speed-profile terminal set (blue: friction below 0.7)",
+                 fontsize=9, color=INK, loc="left")
+    style(ax)
+    fig.legend(loc="outside lower center", ncol=3, frameon=False, fontsize=8)
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+    print(path)
 
 
 def main():
@@ -220,6 +338,8 @@ def main():
         for vis in (3.0, 0.0):
             fig_gap(d, vis, os.path.join(figs, f"gap_vis{vis:g}.png"))
         fig_vis(d, os.path.join(figs, "gap_vs_visibility.png"))
+        terminal_table(d, 3.0, os.path.join(tables, "terminals_vis3.tex"))
+        timing_table(d, os.path.join(tables, "timing.tex"))
         for term in ("profile", "none", "stop"):
             for vis in (0.0, 3.0, 8.0, 1e9):
                 lap_table(d, term, vis, os.path.join(tables, f"laps_{term}_vis{vis_txt(vis).replace(' m', '')}.tex"),
@@ -227,7 +347,10 @@ def main():
                           f"tab:laps-{term}-{vis_txt(vis).replace(' m', '')}")
     mc_table(a.results, tables)
     mismatch_table(a.results, tables)
+    mixture_table(a.results, tables)
     lmpc_table(a.results, tables)
+    feasibility_summary(a.results, os.path.join(tables, "feasibility_summary.tex"))
+    fig_speed(a.results, os.path.join(figs, "speed_oschersleben_vis3.png"))
 
 
 if __name__ == "__main__":
