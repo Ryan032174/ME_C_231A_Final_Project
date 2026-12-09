@@ -202,7 +202,7 @@ $d$ is the distance past the visibility limit; within visibility every level use
 | oracle | true $\mu(s, t_b)$, $t_b$ = last broadcast (every 1 s) | same |
 | map | static map, without the rain | same |
 | onboard | the $\mu$ felt at the tires now | $\max(\mu_{\text{true}}, 0.4)$ within visibility, $0.4$ beyond |
-| prob | $\max(\hat\mu_{\text{map}} - 1.645\,\sigma(d),\ 0.4)$, $\sigma(d) = \min(\sqrt{0.02^2 + (0.1d)^2},\ 0.4)$ | same |
+| prob | $\max(\hat\mu_{\text{map}} - 1.645\,\sigma(d),\ 0.4)$, $\sigma(d) = \min(\sqrt{0.02^2 + (0.1d)^2},\ 0.4)$ | lower 5% quantile of the dry/rain mixture (means $\hat\mu_{\text{map}}$ and $0.5\hat\mu_{\text{map}}$, wet probability 0.2, same $\sigma(d)$), floored at 0.4 |
 
 ### What the speed-profile set guarantees, and when
 
@@ -486,6 +486,21 @@ With `--vis 0`, every level knows only the friction under its tires and uses its
 ## Model mismatch: kinematic vs dynamic NMPC (Dec 6)
 
 Same plant, scenario and belief (synthetic, oracle, speed-profile set, 3 m, rain): the dynamic NMPC laps in 9.71 s with no exits; the kinematic NMPC, at 75% of the believed friction, takes 12.02 s with 19 exit steps. The run reproduced exactly on two machines.
+
+### Plant-model mismatch (Dec 8, synthetic, speed-profile set, 3 m, rain)
+
+`scripts/run_mismatch.py` changes the plant only; the NMPC keeps its nominal model. Flying lap [s], track-exit steps in brackets:
+
+| Plant change | oracle | onboard |
+|---|---|---|
+| none | 9.71 | 9.64 |
+| Pacejka B −15% | 9.66 | 9.66 |
+| Pacejka B +15% | 10.27 | 10.03 |
+| m, I_z +10% | 9.66 | 9.60 |
+| 50 ms input delay (one control period) | DNF (53) | DNF (111) |
+| kinematic NMPC on the dynamic plant | 12.02 (19) | 12.01 (11) |
+
+Tire and mass errors of this size cost at most 0.6 s and cause no exits. An unmodelled one-period delay makes both levels leave the track: the controller has no delay compensation, which is a limitation to state in the report. These runs are from Claude's machine; `scripts/final_rerun.ps1` repeats them on the report machine.
 
 ## Open problems (next steps)
 
