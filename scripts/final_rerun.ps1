@@ -55,4 +55,6 @@ Step "$out\lmpc_onboard_vis3\lmpc_onboard_laps8_rain5__nmpc.npz" { python script
 # Feasibility statistics and report figures
 Step "$out\feasibility.csv" { python scripts/feasibility_check.py --results "$out\runs" --csv "$out\feasibility.csv" } "feasibility check"
 Step "$out\figures" { python scripts/make_report_figures.py --results $out } "report figures"
+# 3D replay scenes for the video (regenerated files in results\replays; open viewer\replay.html)
+python scripts/export_replay.py --all --runs "$out\runs"
 Write-Host "done: $out"

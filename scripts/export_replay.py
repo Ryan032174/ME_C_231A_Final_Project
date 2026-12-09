@@ -231,13 +231,13 @@ def _scenes(results, tracks=None, kinds=KINDS):
     return scenes
 
 
-def export_all(results="results", tracks=None, kinds=KINDS):
+def export_all(results="results", tracks=None, kinds=KINDS, runs=None):
     """Group results/run_*.npz into scenes and write results/replays/<scene>.js plus index.js.
     The .js wrapping lets the viewer load them from disk (browsers block fetch() on file://)."""
     out_dir = os.path.join(results, "replays")
     os.makedirs(out_dir, exist_ok=True)
     index, scenery = [], {}
-    for sc in _scenes(results, tracks, kinds):
+    for sc in _scenes(runs or results, tracks, kinds):  # runs: read run files from another folder
         key, track = sc["key"], sc["track"]
         names = None if sc["kind"] == "beliefs" else sc["names"]
         colors = None if sc["kind"] == "beliefs" else sc["colors"]
@@ -267,6 +267,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("run", nargs="?", help="one run file (omit with --all)")
     ap.add_argument("--all", action="store_true", help="export every results/run_*.npz as scenes for the viewer")
+    ap.add_argument("--runs", default=None,
+                    help="with --all: read run_*.npz from this folder (e.g. results/final/runs); "
+                         "scenes still go to <results>/replays, where the viewer looks")
     ap.add_argument("--results", default="results")
     ap.add_argument("--tracks", nargs="+", default=None, help="with --all: only these tracks (keeps the files small)")
     ap.add_argument("--kinds", nargs="+", default=list(KINDS), choices=KINDS,
@@ -276,7 +279,7 @@ def main():
     ap.add_argument("--out", default=None, help="default: results/replay_<run name>.json")
     a = ap.parse_args()
     if a.all:
-        export_all(a.results, a.tracks, a.kinds)
+        export_all(a.results, a.tracks, a.kinds, a.runs)
         return
     if not a.run:
         ap.error("give a run file, or --all")

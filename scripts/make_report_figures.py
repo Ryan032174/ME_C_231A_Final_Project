@@ -61,15 +61,19 @@ def cell(row):
 
 
 def esc(x):
-    return str(x).replace("%", r"\%").replace("_", r"\_")
+    x = str(x)
+    if "$" in x:  # already LaTeX
+        return x
+    return x.replace("%", r"\%").replace("_", r"\_")
 
 
 def tex_table(df, path, caption, label):
     cols = "l" * len(df.columns)
-    lines = [r"\begin{table}[t]", r"\centering\small", rf"\caption{{{caption}}}", rf"\label{{{label}}}",
+    env = "table*" if len(df.columns) > 4 else "table"  # wide tables span both columns
+    lines = [rf"\begin{{{env}}}[t]", r"\centering\small", rf"\caption{{{caption}}}", rf"\label{{{label}}}",
              rf"\begin{{tabular}}{{{cols}}}", r"\toprule", " & ".join(map(esc, df.columns)) + r" \\", r"\midrule"]
     lines += [" & ".join(map(esc, r)) + r" \\" for r in df.itertuples(index=False)]
-    lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}"]
+    lines += [r"\bottomrule", r"\end{tabular}", rf"\end{{{env}}}"]
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     print(path)
@@ -177,8 +181,15 @@ def mismatch_table(res, tables):
     d = pd.concat(frames)
     d["cellv"] = [("DNF" if not f else f"{l:.2f}" + (f" ({int(e)})" if e > 0 else ""))
                   for f, l, e in zip(d["finished"], d["lap_time"], d["n_track_exit"])]
+    names = {"nominal": "none", "tire_soft": "tire B $-15\\%$", "tire_stiff": "tire B $+15\\%$",
+             "mass": "$m, I_z$ $+10\\%$", "delay": "50 ms delay", "kin_model": "kinematic NMPC"}
     t = d.pivot_table(index=["track", "case"], columns="level", values="cellv", aggfunc="first").reset_index()
     t.columns.name = None
+    t["order"] = t["case"].map({c: i for i, c in enumerate(names)})
+    t = t.sort_values(["track", "order"]).drop(columns="order")
+    t["case"] = t["case"].map(names)
+    t = t.rename(columns={"track": "Track", "case": "Plant change"})
+    t = t[[c for c in ["Track", "Plant change"] + LEVELS if c in t.columns]]
     tex_table(t, os.path.join(tables, "mismatch.tex"),
               "Plant-model mismatch at 3 m visibility with rain (flying lap [s], exit steps in brackets). "
               "The NMPC keeps its nominal model.", "tab:mismatch")
