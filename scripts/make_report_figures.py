@@ -73,7 +73,8 @@ def tex_table(df, path, caption, label, wide=None):
     if wide is None:
         wide = len(df.columns) > 4
     env = "table*" if wide else "table"  # wide tables span both columns
-    lines = [rf"\begin{{{env}}}[t]", r"\centering\small", rf"\caption{{{caption}}}", rf"\label{{{label}}}",
+    size = r"\footnotesize" if (not wide and len(df.columns) > 4) else r"\small"  # narrow many-column tables
+    lines = [rf"\begin{{{env}}}[t]", r"\centering" + size, r"\setlength{\tabcolsep}{3pt}", rf"\caption{{{caption}}}", rf"\label{{{label}}}",
              rf"\begin{{tabular}}{{{cols}}}", r"\toprule", " & ".join(map(esc, df.columns)) + r" \\", r"\midrule"]
     lines += [" & ".join(map(esc, r)) + r" \\" for r in df.itertuples(index=False)]
     lines += [r"\bottomrule", r"\end{tabular}", rf"\end{{{env}}}"]
@@ -187,8 +188,7 @@ def mc_table(res, tables):
         rows.append(r)
     tex_table(pd.DataFrame(rows), os.path.join(tables, "monte_carlo.tex"),
               "Paired rain placements (rain start within $\\pm5\\%$ of a lap, strength 0.45--0.55): runs "
-              "finished out of trials, and mean flying lap [s] of the finishers. Exit rates with exact 95\\% "
-              "intervals are in mc\\_*/summary.csv.", "tab:mc")
+              "finished out of trials, and mean flying lap [s] of the finishers.", "tab:mc")
 
 
 def mixture_table(res, tables):
@@ -217,15 +217,15 @@ def mismatch_table(res, tables):
     tracks = [t for t in TRACK_ORDER if t in set(d["track"])]
     rows = []
     for case in [c for c in names if c in set(d["case"])]:
-        r = {"Plant change": names[case]}
-        for tr in tracks:
-            for lv in ("oracle", "onboard"):
+        for lv in ("oracle", "onboard"):
+            r = {"Plant change": names[case] if lv == "oracle" else "", "Level": lv}
+            for tr in tracks:
                 x = d[(d["case"] == case) & (d["track"] == tr) & (d["level"] == lv)]
-                r[f"{tr} {lv}" if len(tracks) > 1 else lv] = x["cellv"].iloc[0] if len(x) else "--"
-        rows.append(r)
+                r[tr] = x["cellv"].iloc[0] if len(x) else "--"
+            rows.append(r)
     tex_table(pd.DataFrame(rows), os.path.join(tables, "mismatch.tex"),
-              "Plant-model mismatch at 3 m visibility with rain: flying lap [s], exit steps in brackets "
-              f"({', '.join(tracks)}). The NMPC keeps its nominal model.", "tab:mismatch")
+              "Plant-model mismatch at 3 m visibility with rain: flying lap [s], exit steps in brackets. "
+              "The NMPC keeps its nominal model.", "tab:mismatch", wide=False)
 
 
 def lmpc_table(res, tables):
@@ -269,7 +269,7 @@ def terminal_table(d, vis, path):
             rows.append(r)
     tex_table(pd.DataFrame(rows), path,
               f"Flying lap [s] (exit steps in brackets) for each terminal set, {vis_txt(vis)} visibility.",
-              f"tab:terminals-{vis_txt(vis).replace(' m', '')}")
+              f"tab:terminals-{vis_txt(vis).replace(' m', '')}", wide=False)
 
 
 def timing_table(d, path):

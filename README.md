@@ -324,7 +324,7 @@ Flying lap [s] at 3 m visibility, speed-profile terminal set (exit steps in brac
 - The map does not finish four of six tracks at 3 m with or without the speed-profile set; stop-within-sight gets it round every track at 1.5–1.7× the god's-eye lap.
 - At 0 m (tires only) onboard finishes all six tracks (exit steps on Oschersleben and Montreal); the map finishes only IMS; prob finishes two.
 - Speed-profile set: terminal slack above 1e-3 on 0 of 93,470 solves in the 79 finishing runs. LMPC uses its safe-set slack on 88% of LMPC steps.
-- Paired rain placements (5 per level): the oracle finishes all 20; onboard 19 of 20 but touches the edge on Oschersleben in 4 of 5 placements; the map finishes 3 of 5 on the synthetic track at 3 m and none on Oschersleben.
+- Paired rain placements (5 per level): the oracle finishes all 20; onboard 18 of 20 (both DNFs at 0 m) and touches the edge on Oschersleben in 4 of 5 placements; the map finishes 3 of 5 on the synthetic track at 3 m and none on Oschersleben.
 - Mean solve time 87–109 ms (8 runs in parallel), above the 50 ms control period on this laptop.
 
 ## First results (kinematic model, `baseline` scenario, rain on, `mu_scale = 0.75`)
