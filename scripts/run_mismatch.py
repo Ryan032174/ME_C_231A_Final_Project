@@ -9,6 +9,8 @@ Cases (plant only; the NMPC always uses the nominal VehicleParams):
   tire_stiff    Pacejka stiffness B +15%
   mass          m +10%, Iz unchanged       (payload near the axles; m and Iz scaled together cancel)
   delay         one control period (50 ms) between solve and actuation
+  delay_comp    same delay, NMPC solves from the state predicted through the queued commands
+  delay2_comp   two periods (100 ms), compensated
   kin_model     kinematic NMPC on the dynamic plant (structural model mismatch)
 
 Writes <out>/mismatch_<track>.csv. Refuses to overwrite an existing file unless --force.
@@ -38,6 +40,8 @@ CASES = {
     "tire_stiff": dict(plant=replace(NOM, B=NOM.B * 1.15)),
     "mass": dict(plant=replace(NOM, m=NOM.m * 1.10)),  # Iz unchanged: scaling both would cancel exactly
     "delay": dict(plant=NOM, delay=1),
+    "delay_comp": dict(plant=NOM, delay=1, comp=True),
+    "delay2_comp": dict(plant=NOM, delay=2, comp=True),
     "kin_model": dict(plant=NOM, model="kin"),
 }
 
@@ -49,7 +53,8 @@ def one(args):
     fric = default_field(track.L, rain=rain, scenario="braking_rain", track=track)
     model = spec.get("model", "dyn")
     ncfg = make_cfg(model, terminal, None)
-    sim = SimConfig(nmpc=ncfg, v0=3.0, t_max=20.0 + 2 * track.L / 3.0, input_delay=spec.get("delay", 0))
+    sim = SimConfig(nmpc=ncfg, v0=3.0, t_max=20.0 + 2 * track.L / 3.0, input_delay=spec.get("delay", 0),
+                    delay_comp=spec.get("comp", False))
     res = run(track, fric, FrictionBelief(level, d_vis=vis), sim, vp=NOM, plant_vp=spec["plant"])
     m = dict(res["metrics"], case=case, level=level, terminal=terminal, d_vis=vis, rain=rain, model=model,
              mu_scale=ncfg.mu_scale, finished=res["finished"], dnf_reason=res["dnf_reason"] or "",
