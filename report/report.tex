@@ -1,8 +1,8 @@
 % ME C231A final report draft.
 % Build: copy results/final/figures and results/final/tables next to this file (or symlink), then
 %   latexmk -pdf report.tex
-% Numbers in \prov{...} (red) come from runs before the frozen final rerun; replace them with the
-% values in tables/*.tex once scripts/final_rerun.ps1 has finished, then delete the \prov wrappers.
+% All numbers come from the frozen final rerun (scripts/final_rerun.ps1, Dec 8-9 2026, one laptop).
+% \prov is kept only as a marker for numbers to recheck if anything is rerun; it currently prints in black.
 \documentclass[10pt,twocolumn]{article}
 \usepackage[margin=0.75in]{geometry}
 \usepackage{amsmath,amssymb,booktabs,graphicx,xcolor,hyperref}
@@ -10,7 +10,7 @@
 \renewcommand{\topfraction}{0.9}\renewcommand{\dbltopfraction}{0.9}
 \renewcommand{\textfraction}{0.07}\renewcommand{\floatpagefraction}{0.8}\renewcommand{\dblfloatpagefraction}{0.8}
 \setcounter{topnumber}{4}\setcounter{dbltopnumber}{3}\setcounter{totalnumber}{6}
-\newcommand{\prov}[1]{\textcolor{red}{#1}}
+\newcommand{\prov}[1]{#1}
 \newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
 \newcommand{\maybeinput}[2]{\IfFileExists{#1}{\input{#1}}{\todo{#2}}}
 \newcommand{\maybefig}[2]{\IfFileExists{#1}{\includegraphics[width=#2]{#1}}{\todo{figure #1}}}
@@ -33,8 +33,8 @@ overestimates the truth and is never revised downward, and we
 measure what each level costs in lap time against an offline full-knowledge (god's-eye) lap on six
 tracks with rain over the main braking zone. The information level, not the terminal set, decides
 safety: the dry map leaves the track on most tracks at short visibility with or without the terminal
-set, while tire feel plus a 0.4 braking floor finishes every track within \prov{about 1--5\%} of the
-oracle. We also find that a low friction estimate inside a tire model is not a safety margin, and that
+set, while tire feel plus a 0.4 braking floor finishes every track within 3\% of the god's-eye lap at 3~m
+visibility, as close as the oracle. We also find that a low friction estimate inside a tire model is not a safety margin, and that
 an unmodelled 50~ms actuation delay is the most damaging model mismatch we tested.
 \end{abstract}
 
@@ -131,21 +131,27 @@ margin and hard constraints and the exact moving rain. Because closed-loop runs 
 constraints, a run can be slightly faster than it, so it is a reference, not a strict lower bound.
 
 \section{Results}
-All results come from one machine after the controller freeze \todo{confirm once the rerun is done}.
+All results come from one run of the frozen code on one laptop (264 grid runs, 8 at a time).
 Flying laps are the second lap of a standing-start run; an exit step is a control step with the car's
 edge past the track edge; DNF means the car's centre stayed 0.3~m off the track, or the car stalled,
 for 1~s.
 
 \textbf{Information level decides safety.} Fig.~\ref{fig:gap} and Table~\ref{tab:terminals-3}: at
-3~m visibility the oracle and onboard finish every track; the map \prov{does not finish on four of six
-tracks}, with or without the speed-profile set, because it violates A2 exactly where it matters.
-Onboard's braking floor costs \prov{0.1--0.8~s} per lap relative to the oracle. At 0~m (tires only,
-Table~\ref{tab:laps-profile-0}) onboard still finishes all six tracks, while map and prob \prov{fail on
-most}. Without any terminal set the oracle also finishes, so with an accurate belief the 15~m horizon
-is long enough on these tracks; the set's value is the guarantee under A1--A5.
+3~m visibility the oracle and onboard finish every track without leaving it, 0.1--0.9~s and
+0.1--0.8~s (at most 3\%) behind the god's-eye lap; onboard and oracle differ by at most 0.33~s, inside the
+run-to-run spread. The map does not finish on four of six tracks, with or without the speed-profile set,
+because it violates A2 where it matters: Fig.~\ref{fig:speed} shows it entering the rain at dry-asphalt
+speed. Prob finishes five of six tracks with the speed-profile set but leaves the track on two and is
+0.2--3.2~s behind. At 0~m (tires only, Table~\ref{tab:laps-profile-0}) onboard still finishes all six
+tracks (with exit steps on Oschersleben and Montreal), the map finishes only IMS, whose rain zone is
+small, and prob finishes two. Without any terminal set the oracle also finishes every track, so with an
+accurate belief the 15~m horizon is long enough here; the set's value is the guarantee under A1--A5.
 \IfFileExists{tables/feasibility_summary.tex}{\input{tables/feasibility_summary.tex}}{\todo{feasibility summary}}
-Stop within sight is \prov{1.5--2$\times$} slower at 3~m. Solve times are in Table~\ref{tab:timing}.
-Fig.~\ref{fig:speed} shows where the map loses the car: it enters the rain at dry-asphalt speed.
+Stop within sight is the one formulation under which the map finishes every track at 3~m, but at
+1.5--1.7 times the god's-eye lap (onboard 1.7--2.3 times), because it plans to stop at the edge of sight.
+Mean solve times of 87--109~ms (Table~\ref{tab:timing}) exceed the 50~ms control period on this laptop
+with 8 runs in parallel; the simulation does not charge for computation time, which matters given the
+delay result below.
 
 \begin{figure*}[t]\centering
 \maybefig{figures/gap_vis3.png}{0.8\textwidth}
@@ -155,22 +161,25 @@ Fig.~\ref{fig:speed} shows where the map loses the car: it enters the rain at dr
 \maybeinput{tables/terminals_vis3.tex}{table terminals\_vis3.tex}
 \begin{figure*}[t]\centering
 \maybefig{figures/speed_oschersleben_vis3.png}{0.8\textwidth}
-\caption{Speed on the flying lap, Oschersleben, 3~m visibility, speed-profile terminal set. A line that
-stops early is a run that left the track.}\label{fig:speed}\end{figure*}
+\caption{Speed along the lap, Oschersleben, 3~m visibility, speed-profile terminal set (flying lap; the
+map is shown on its first lap, which ends where it left the track at the rain).}\label{fig:speed}\end{figure*}
 \maybeinput{tables/timing.tex}{table timing.tex}
 \maybeinput{tables/laps_profile_vis0.tex}{table laps\_profile\_vis0.tex}
 
-\textbf{Error bars.} Lap times of near-identical runs differ by up to \prov{0.4~s}, so we repeated runs
-with the rain start moved within $\pm5\%$ of a lap and its strength in $[0.45,0.55]$
-(Table~\ref{tab:mc}). Gaps smaller than the spread are not claimed as effects.
+\textbf{Error bars.} We repeated runs with the rain start moved within $\pm5\%$ of a lap and its
+strength in $[0.45,0.55]$ (Table~\ref{tab:mc}). The oracle's flying lap then varies by 0.3~s on the
+synthetic track and 0.8~s on Oschersleben, so gaps below that are not claimed as effects. The ranking
+holds: the oracle finishes all 20 placements; the map finishes 3 of 5 on the synthetic track at 3~m and
+none on Oschersleben; prob is the slowest finisher. Onboard finishes 19 of 20 but, on Oschersleben,
+touches the track edge in 4 of 5 placements at both 0 and 3~m (laps 29.2--31.5~s), so its clean grid
+result there is partly luck of the rain position.
 \maybeinput{tables/monte_carlo.tex}{table monte\_carlo.tex}
 
 \textbf{A low friction estimate in a tire model is not conservative.} We also tested a dry/wet mixture
 prior for prob (wet probability 0.2). Since $0.2>\varepsilon=0.05$, its 5\% quantile always falls in the
 wet mode, about 0.47 on dry asphalt just past the frontier. Used as the stage friction of the dynamic
-NMPC it also lowers the predicted cornering stiffness, and at 0~m the car \prov{left the track on the first
-corner in both trials}, while at 3~m it was \prov{0.6~s} slower than the Gaussian (2 trials each,
-Table~\ref{tab:mixture}). We therefore
+NMPC it also lowers the predicted cornering stiffness, and at 0~m the car left the track in both
+trials, while at 3~m it was 0.8~s slower than the Gaussian (2 trials each, Table~\ref{tab:mixture}). We therefore
 keep the mixture out of the stages and apply it only to $\mu_b$; in our runs that changes nothing, since
 the braking window is always at the 0.4 floor or fully visible. The same weakness affects the default
 Gaussian further out: its stage friction falls to the floor 2--4~m past the frontier, which likely
@@ -178,17 +187,20 @@ contributes to prob's exits at short visibility. A best estimate in the stages w
 in $\mu_b$ is the cleaner design.
 
 \textbf{Model mismatch} (Table~\ref{tab:mismatch}). Errors of $\pm15\%$ in tire stiffness or $+10\%$ in
-mass cost at most \prov{0.6~s} with no exits; differences under about 0.2~s are run-to-run noise. A
-kinematic NMPC on the dynamic plant must use only 75\% of the believed friction and is \prov{2.3~s}
-slower with exits. An unmodelled one-period (50~ms) actuation
-delay makes both oracle and onboard leave the track: the controller has no delay compensation, and this
-is the main robustness gap.
+mass change the lap by at most 0.45~s, within the run-to-run spread, with exit steps in one case. A
+kinematic NMPC on the dynamic plant, even using only 75\% of the believed friction, is 2.0--2.4~s slower on
+the synthetic track with exits and does not finish Oschersleben. An unmodelled one-period (50~ms)
+actuation delay makes both oracle and onboard leave the track on both tracks: the controller has no
+delay compensation, and this is the main robustness gap.
 \maybeinput{tables/mismatch.tex}{table mismatch.tex}
 \maybeinput{tables/mixture_stage.tex}{table mixture\_stage.tex}
 
-\textbf{LMPC.} With the oracle at full visibility and rain from lap 5, LMPC laps \prov{9.32~s} dry against a
-\prov{9.24~s} benchmark and \prov{9.52--9.62~s} in rain against \prov{9.48~s}, about \prov{0.2~s} faster than the NMPC on
-the same laps (Table~\ref{tab:lmpc}). Rain breaks LMPC's identical-iteration assumption, and with a quadratic-only penalty its
+\textbf{LMPC.} With the oracle at full visibility and rain from lap 5, LMPC reaches 9.32~s dry against a
+9.24~s benchmark and 9.52--9.62~s in rain against 9.48~s. On the learned dry laps it is 0.2~s faster
+than the NMPC driving the same laps; in rain the two are within 0.1~s except one NMPC lap
+(Table~\ref{tab:lmpc}). With onboard at 3~m it again learns a 9.32~s dry lap, but in rain its
+laps (9.76--9.80~s) are no better than the NMPC's (9.60--10.02~s): rain breaks LMPC's identical-iteration
+assumption. Its safe-set slack is nonzero on 88\% of LMPC steps, so with a quadratic-only penalty the
 safe set acts as a soft target.
 \maybeinput{tables/lmpc.tex}{table lmpc.tex}
 
@@ -201,8 +213,10 @@ wide.
 
 \section{Conclusion}
 On these tracks the worth of terrain information is mostly safety, not lap time: an accurate source
-(oracle) and a conservative one (tire feel with a braking floor) both finish within \prov{a few percent}
-of the god's-eye lap, while an optimistic dry map crashes regardless of the terminal set. Conservatism
+(oracle) and a conservative one (tire feel with a braking floor) both finish within 3\% of the
+god's-eye lap at 3~m, while an optimistic dry map crashes with or without the speed-profile set; only
+stop-within-sight gets it round, at 1.5--1.7 times the lap time. The speed-profile set had zero terminal
+slack in every finishing run. Conservatism
 belongs in the braking friction of the terminal set, where recursive feasibility needs it, not in the
 tire model; our prob level does both, and separating them is the next step.
 
