@@ -46,4 +46,11 @@ foreach ($t in @("", "Oschersleben")) {
 Step "$out\timing\sweep_dyn_braking_rain_rain_timing.csv" { python scripts/run_sweep.py --rain --vis 3 --levels oracle map onboard prob --terminals profile --jobs 1 --out "$out\timing" --tag _timing } "R4 timing synthetic"
 Step "$out\timing\sweep_Oschersleben_dyn_braking_rain_rain_timing.csv" { python scripts/run_sweep.py --rain --vis 3 --levels oracle onboard --terminals profile --jobs 1 --out "$out\timing" --tag _timing @(TrackArg "Oschersleben") } "R4 timing Oschersleben"
 
+# R5: stress tests (rain below the braking floor, biased surface sensor, prob with a best estimate in the
+#     tire model, 150 ms compensated delay)
+foreach ($t in @("", "Oschersleben")) {
+    $name = if ($t) { $t } else { "synthetic" }
+    Step "$out\stress_$name.csv" { python scripts/run_stress.py --jobs $Jobs --out $out @(TrackArg $t) } "R5 stress $name"
+}
+
 Write-Host "done: $out"

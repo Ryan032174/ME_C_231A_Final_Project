@@ -42,6 +42,10 @@ class FrictionBelief:
     p_rain: float = 0.20         # prior wet probability at an unseen location
     wet_factor: float = 0.50     # wet-mode mean as a fraction of the static map
     mixture_in_stage: bool = False  # True: also feed the mixture quantile to the stage (tire-model) friction
+    stage_mode: str = "quantile"  # prob only: 'mean' gives the stages the mixture mean beyond sight (best
+                                  # estimate in the tire model); braking keeps the quantile
+    onboard_stage: str = "felt"   # onboard only: 'floor' plans the stages beyond sight with the braking floor too
+    seen_bias: float = 1.0        # stress test: measured friction within sight is multiplied by this (>1 = sensor overestimates)
 
     def __post_init__(self):
         assert self.level in LEVELS, self.level
@@ -80,7 +84,7 @@ class FrictionBelief:
             tb = np.floor(t / self.oracle_period) * self.oracle_period
             return field.mu(s, tb)
         if self.level == "onboard":
-            return mu_felt
+            return self.mu_floor if self.onboard_stage == "floor" else mu_felt
         dry = field.mu_static(s)
         if self.level == "map":
             return dry
@@ -92,6 +96,14 @@ class FrictionBelief:
         curve (cornering stiffness scales with mu), so a low quantile on dry asphalt is a
         model error, not a safety margin. By default `prob` therefore uses the single
         Gaussian here and keeps the rain mixture for the terminal braking friction."""
+        if self.level == "prob" and self.stage_mode == "mean":
+            s = np.asarray(s, float)
+            beyond = self._beyond(s, s_car)
+            mu = self.quantile_mu(s, s_car, t, field, mu_felt)
+            unseen = beyond > 0
+            dry = field.mu_static(s[unseen])
+            mu[unseen] = np.maximum((1 - self.p_rain) * dry + self.p_rain * self.wet_factor * dry, self.mu_floor)
+            return mu
         if self.level == "prob" and not self.mixture_in_stage and self.p_rain > 0:
             return replace(self, p_rain=0.0).quantile_mu(s, s_car, t, field, mu_felt)
         return self.quantile_mu(s, s_car, t, field, mu_felt)
@@ -104,16 +116,20 @@ class FrictionBelief:
         seen = beyond == 0
         mu = np.empty_like(s)
         if np.any(seen):
-            mu[seen] = field.mu(s[seen], t)
+            mu[seen] = field.mu(s[seen], t) * self.seen_bias
             if self.level == "prob":
                 mu[seen] -= self.z * self.sigma_seen
         if np.any(~seen):
             mu[~seen] = self._unseen_mu(s[~seen], beyond[~seen], t, field, mu_felt)
-        return np.maximum(mu, self.mu_floor)
+        if self.level == "prob":
+            return np.maximum(mu, self.mu_floor)  # the quantile is censored at the floor
+        # oracle, map and onboard report measured or mapped friction as is: clipping it at the floor would
+        # hide any friction below 0.4 from every level (found by the rain-0.30 stress test)
+        return mu
 
     def brake_mu(self, s, s_car, t, field, mu_felt):
         if self.level == "onboard":
             s = np.asarray(s, float)
             seen = self._beyond(s, s_car) <= 0
-            return np.where(seen, np.maximum(field.mu(s, t), self.mu_floor), self.mu_floor)
+            return np.where(seen, np.maximum(field.mu(s, t) * self.seen_bias, self.mu_floor), self.mu_floor)
         return self.quantile_mu(s, s_car, t, field, mu_felt)

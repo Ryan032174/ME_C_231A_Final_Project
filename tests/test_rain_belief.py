@@ -83,3 +83,31 @@ def test_other_levels_ignore_the_mixture():
         b = replace(a, p_rain=0)
         np.testing.assert_array_equal(a.stage_mu(s, 8, 20, field, 1), b.stage_mu(s, 8, 20, field, 1))
         np.testing.assert_array_equal(a.brake_mu(s, 8, 20, field, 1), b.brake_mu(s, 8, 20, field, 1))
+
+
+def test_stress_options_default_off():
+    b = FrictionBelief("prob", d_vis=3)
+    assert b.stage_mode == "quantile" and b.seen_bias == 1.0
+    field = default_field(100)
+    s = np.linspace(0, 99, 40)
+    m = replace(b, stage_mode="mean")
+    beyond = m._beyond(s, 8)
+    # the mean is above the quantile beyond sight, equal within sight
+    assert np.all(m.stage_mu(s, 8, 20, field, 1)[beyond > 0] >= b.stage_mu(s, 8, 20, field, 1)[beyond > 0])
+    np.testing.assert_array_equal(m.stage_mu(s, 8, 20, field, 1)[beyond == 0], b.stage_mu(s, 8, 20, field, 1)[beyond == 0])
+    # braking is unchanged by stage_mode
+    np.testing.assert_array_equal(m.brake_mu(s, 8, 20, field, 1), b.brake_mu(s, 8, 20, field, 1))
+
+
+def test_friction_below_the_floor_is_not_hidden():
+    from dataclasses import replace as rp
+    field = default_field(100)
+    field = rp(field, rain=rp(field.rain, factor=0.2))
+    s = np.linspace(0, 99, 200)
+    t = 60.0
+    truth = field.mu(s, t)
+    assert truth.min() < 0.4
+    for lv in ("oracle", "onboard"):
+        b = FrictionBelief(lv, d_vis=1e9)  # everything in sight: the measured friction must come through
+        np.testing.assert_allclose(b.stage_mu(s, 0, t, field, 1.0), truth)
+    np.testing.assert_allclose(FrictionBelief("oracle", d_vis=0).stage_mu(s, 0, t, field, 1.0), truth)
