@@ -68,9 +68,11 @@ def esc(x):
     return x.replace("%", r"\%").replace("_", r"\_")
 
 
-def tex_table(df, path, caption, label):
+def tex_table(df, path, caption, label, wide=None):
     cols = "l" * len(df.columns)
-    env = "table*" if len(df.columns) > 4 else "table"  # wide tables span both columns
+    if wide is None:
+        wide = len(df.columns) > 4
+    env = "table*" if wide else "table"  # wide tables span both columns
     lines = [rf"\begin{{{env}}}[t]", r"\centering\small", rf"\caption{{{caption}}}", rf"\label{{{label}}}",
              rf"\begin{{tabular}}{{{cols}}}", r"\toprule", " & ".join(map(esc, df.columns)) + r" \\", r"\midrule"]
     lines += [" & ".join(map(esc, r)) + r" \\" for r in df.itertuples(index=False)]
@@ -227,18 +229,26 @@ def mismatch_table(res, tables):
 
 
 def lmpc_table(res, tables):
-    rows = []
-    for p in sorted(glob.glob(os.path.join(res, "lmpc_*", "*.json"))):
+    """Rows: lap. Columns: LMPC and the NMPC on the same laps, per run."""
+    cols, bench, order = {}, "", []
+    for p in sorted(glob.glob(os.path.join(res, "lmpc_*", "*.json")), key=lambda x: "oracle" not in x):
         j = json.load(open(p))
+        run = os.path.basename(os.path.dirname(p))[5:].replace("_vis3", ", 3 m").replace("_", " ")
+        order.append(run if "3 m" in run else run + ", full vis.")
         nm = p[:-5] + "__nmpc.npz"
-        nlaps = json.loads(str(np.load(nm, allow_pickle=True)["meta"]))["lap_times"] if os.path.exists(nm) else []
-        rows.append({"Run": os.path.basename(os.path.dirname(p))[5:].replace("_", " "),
-                     "LMPC laps [s]": ", ".join(f"{x:.2f}" for x in j["lap_times"]),
-                     "NMPC, same laps [s]": ", ".join(f"{x:.2f}" for x in nlaps) or "--",
-                     "God's-eye dry/wet [s]": f"{j['bench_dry']:.2f} / {j['bench_wet']:.2f}" if j.get("bench_wet") else f"{j['bench_dry']:.2f}"})
-    if rows:
-        tex_table(pd.DataFrame(rows), os.path.join(tables, "lmpc.tex"),
-                  "LMPC and the speed-profile NMPC on the same laps and friction, rain from lap 5 (synthetic track).", "tab:lmpc")
+        cols[(run, "LMPC")] = j["lap_times"]
+        if os.path.exists(nm):
+            cols[(run, "NMPC")] = json.loads(str(np.load(nm, allow_pickle=True)["meta"]))["lap_times"]
+        if j.get("bench_dry"):
+            bench = f" God's-eye: {j['bench_dry']:.2f} s dry" + (f", {j['bench_wet']:.2f} s wet" if j.get("bench_wet") else "") + "."
+    if not cols:
+        return
+    n = max(len(v) for v in cols.values())
+    rows = [[k + 1] + [f"{v[k]:.2f}" if k < len(v) else "--" for v in cols.values()] for k in range(n)]
+    df = pd.DataFrame(rows, columns=["Lap"] + [c[1] for c in cols])
+    tex_table(df, os.path.join(tables, "lmpc.tex"),
+              "Lap times [s] of LMPC and of the speed-profile NMPC on the same laps and friction, rain from lap 5 "
+              f"(synthetic track). Column pairs: {'; '.join(order)}." + bench, "tab:lmpc", wide=False)
 
 
 def terminal_table(d, vis, path):

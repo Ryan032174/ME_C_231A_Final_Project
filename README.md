@@ -306,6 +306,27 @@ All metrics except the lap times are taken over the whole run, standing start in
    - B and C are chosen by hand, not fitted to data.
    The plant is not yet validated against F1TENTH Gym in the linear tire range, nor with friction-limit tests.
 
+## Final results (frozen code, Dec 8–9, one laptop)
+
+Produced by `scripts/final_rerun.ps1` into `results/final` (not committed; ~4 MB without the run files). `scripts/make_report_figures.py` turns them into `results/final/tables/*.tex` and `figures/*.png`, which the report includes. Everything below this section is earlier and provisional.
+
+Flying lap [s] at 3 m visibility, speed-profile terminal set (exit steps in brackets):
+
+| Track | god's-eye | oracle | map | onboard | prob |
+|---|---|---|---|---|---|
+| synthetic | 9.48 | 9.98 | 10.30 (15) | 9.65 | 10.03 |
+| Oschersleben | 28.83 | 29.35 | DNF | 29.66 | DNF |
+| IMS | 28.69 | 28.80 | 28.79 | 28.80 | 28.93 |
+| Montreal | 30.44 | 30.95 | DNF | 31.03 | 32.65 (11) |
+| Spielberg | 36.32 | 37.24 | DNF | 37.16 | 38.09 |
+| Zandvoort | 40.82 | 41.71 | DNF | 41.57 | 44.05 (13) |
+
+- The map does not finish four of six tracks at 3 m with or without the speed-profile set; stop-within-sight gets it round every track at 1.5–1.7× the god's-eye lap.
+- At 0 m (tires only) onboard finishes all six tracks (exit steps on Oschersleben and Montreal); the map finishes only IMS; prob finishes two.
+- Speed-profile set: terminal slack above 1e-3 on 0 of 93,470 solves in the 79 finishing runs. LMPC uses its safe-set slack on 88% of LMPC steps.
+- Paired rain placements (5 per level): the oracle finishes all 20; onboard 19 of 20 but touches the edge on Oschersleben in 4 of 5 placements; the map finishes 3 of 5 on the synthetic track at 3 m and none on Oschersleben.
+- Mean solve time 87–109 ms (8 runs in parallel), above the 50 ms control period on this laptop.
+
 ## First results (kinematic model, `baseline` scenario, rain on, `mu_scale = 0.75`)
 
 Flying lap times [s]. The god's-eye OCP gives 10.56 s. Figures and CSV are in `docs/figures/`.
