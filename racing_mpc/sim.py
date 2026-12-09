@@ -27,6 +27,7 @@ class SimConfig:
     lookahead: float = 40.0     # terminal backward-pass window [m]
     lookahead_ds: float = 0.25
     verbose: bool = False
+    input_delay: int = 0        # control periods between a solve and its actuation (model mismatch; 0 = none)
     nmpc: NMPCConfig | DynNMPCConfig = field(default_factory=NMPCConfig)
 
 
@@ -35,12 +36,14 @@ def wrap_angle(a):
 
 
 def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfig | None = None,
-        vp: VehicleParams | None = None, on_lap=None):
-    """on_lap(k, t) is called when lap k (1-based count of completed laps) ends at time t."""
+        vp: VehicleParams | None = None, on_lap=None, plant_vp: VehicleParams | None = None):
+    """on_lap(k, t) is called when lap k (1-based count of completed laps) ends at time t.
+    vp: vehicle parameters the NMPC assumes; plant_vp: the true plant's (default vp, i.e. no mismatch)."""
     cfg = cfg or SimConfig()
     c = cfg.nmpc
     vp = vp or VehicleParams()
-    plant = Plant(vp)
+    plant = Plant(plant_vp or vp)
+    pending = []  # commands waiting for actuation (input_delay)
     dyn = isinstance(c, DynNMPCConfig)
     lmpc = dyn and c.terminal == "lmpc"
     if lmpc:
@@ -189,6 +192,8 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
                 u = np.array([-0.3 * float(mu_stage[0]) * c.g, 0.0])
         u_mpc = u
         u = to_plant(u_mpc, x[6])
+        pending.append(u)
+        u = pending.pop(0) if len(pending) > cfg.input_delay else np.array([0.0, x[6]])  # hold until the first command arrives
         pred.append((t, res["X"]))
 
         F = plant.tire_forces(x, u, mu_felt)
