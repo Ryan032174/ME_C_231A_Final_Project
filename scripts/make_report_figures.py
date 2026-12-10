@@ -414,26 +414,32 @@ def robustness_tables(rob):
                  "Failed": int(s["n_solver_fail"].sum())} for lv in LEVELS for s in [d[d["level"] == lv]] if len(s)]
         tex_table(pd.DataFrame(rows), os.path.join(tables, "timing_single.tex"),
                   "IPOPT solve times with one run at a time (control period 50 ms).", "tab:timing-single", wide=False)
-    # R5: stress tests
+    # R5 + R3: stress tests and delay, one table
     frames = [pd.read_csv(p) for p in sorted(glob.glob(os.path.join(rob, "stress_*.csv")))]
+    frames += [pd.read_csv(p) for p in sorted(glob.glob(os.path.join(rob, "delay", "mismatch_*.csv")))]
     if frames:
-        d = pd.concat(frames)
+        d = pd.concat(frames, ignore_index=True)
+        d = d[~((d["case"] == "nominal"))]  # 'base' row of the stress run is the same configuration
         d["c"] = [cellv(f, l, e) for f, l, e in zip(d["finished"], d["lap_time"], d["n_track_exit"])]
         names = {"base": "none", "rain_0.35": "rain $\\mu$ 0.35", "rain_0.30": "rain $\\mu$ 0.30",
-                 "bias_1.15": "sensor +15\\%", "bias_1.30": "sensor +30\\%", "prob_mean": "prob, mean in stages",
-                 "prob_mean_vis0": "prob, mean in stages, 0 m", "delay3_comp": "150 ms delay, comp."}
+                 "bias_1.15": "sensor +15%", "bias_1.30": "sensor +30%",
+                 "onboard_floor": "onboard: floor beyond sight", "onboard_floor_bias_1.15": "same, sensor +15%",
+                 "prob_mean": "prob: mean in the stages", "delay": "50 ms delay",
+                 "delay_comp": "50 ms delay, compensated", "delay2_comp": "100 ms delay, compensated",
+                 "delay3_comp": "150 ms delay, compensated"}
         tracks = [t for t in TRACK_ORDER if t in set(d["track"])]
         rows = []
         for case in [c for c in names if c in set(d["case"])]:
-            r = {"Stress": names[case]}
+            r = {"Change": names[case]}
             for tr in tracks:
                 for lv in ("oracle", "onboard", "prob"):
                     x = d[(d["case"] == case) & (d["track"] == tr) & (d["level"] == lv)]
-                    r[f"{tr[:4]}. {lv}"] = x["c"].iloc[0] if len(x) else "--"
+                    r[f"{'Syn.' if tr == 'synthetic' else tr[:4] + '.'} {lv}"] = x["c"].iloc[0] if len(x) else "--"
             rows.append(r)
         tex_table(pd.DataFrame(rows), os.path.join(tables, "stress.tex"),
-                  "Stress tests at 3 m visibility (speed-profile set): flying lap [s], exit steps in brackets.",
-                  "tab:stress", wide=True)
+                  "Stress tests at 3 m visibility with rain and the speed-profile set: flying lap [s], exit steps in "
+                  "brackets. Rain below 0.4 is below the braking floor; the sensor rows overstate the friction measured "
+                  "within sight; delays are whole 50 ms control periods.", "tab:stress", wide=True)
     print(tables)
 
 

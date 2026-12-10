@@ -327,6 +327,15 @@ Flying lap [s] at 3 m visibility, speed-profile terminal set (exit steps in brac
 - Paired rain placements (5 per level): the oracle finishes all 20; onboard 18 of 20 (both DNFs at 0 m) and touches the edge on Oschersleben in 4 of 5 placements; the map finishes 3 of 5 on the synthetic track at 3 m and none on Oschersleben.
 - Mean solve time 87–109 ms (8 runs in parallel), above the 50 ms control period on this laptop.
 
+### Robustness (Dec 9, `scripts/robustness_rerun.ps1` → `results/robustness`, same laptop)
+
+- **Paired rain placements on all six tracks** (5 per level, 0 and 3 m, 240 runs incl. the final rerun's): oracle 60/60 finished without exits; onboard 58/60 (exits in 10, 8 on Oschersleben); prob 43/60; map 21/60, ten of them on IMS (small rain zone).
+- **Sensitivity** (`scripts/run_sensitivity.py`; one setting at a time on synthetic and Oschersleben at 3 m): the map never finishes Oschersleben; oracle and onboard finish 34 of 36. A 10 or 20 m horizon instead of 15 m gives exits (up to 46 steps); failures: oracle at c_mu = 0.90 and onboard with a 20 m horizon (synthetic). c_mu = 1 was 0.15–0.75 s faster without exits.
+- **Delay**: 50 ms uncompensated → all DNF; with `SimConfig.delay_comp` 50, 100 and 150 ms → no exits, within 0.3 s of the undelayed laps.
+- **Stress** (`scripts/run_stress.py`): rain 0.35 → oracle and onboard finish (exits on Oschersleben); rain 0.30 → onboard DNF on Oschersleben. Sensor overstating in-sight friction by 15% → onboard DNF (synthetic) / 29 exit steps (Oschersleben); onboard planning beyond sight at its floor (`onboard_stage="floor"`) → no exits with that error, +0.6 / +1.6 s. prob with the mixture mean in the stages (`stage_mode="mean"`) is not better (10.29 s with 7 exits; DNF on Oschersleben).
+- **Fix found by the stress tests**: every level clipped its friction at the 0.4 floor, hiding rain below 0.4 even from the oracle. Only prob's quantile is clipped now; over every friction field of the final runs (46,080 comparisons) the beliefs are unchanged.
+- **Solve time**: mean 87–109 ms with 8 runs in parallel, 223–237 ms one at a time on this laptop, 53–67 ms on a second machine; above the 50 ms period.
+
 ### Reproducibility on a second machine (Dec 9)
 
 The 3 m speed-profile runs of the synthetic track and Oschersleben were rerun on a second machine (Linux, different CPU) from the same code. Flying lap [s], exit steps in brackets, report laptop vs second machine:
