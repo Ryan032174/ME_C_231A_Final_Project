@@ -34,8 +34,8 @@ measure what each level costs in lap time against an offline full-knowledge (god
 tracks with rain over the main braking zone. The information level, not the terminal set, decides
 safety: the dry map leaves the track on most tracks at short visibility with or without the terminal
 set, while tire feel plus a 0.4 braking floor finishes every track within 3\% of the god's-eye lap at 3~m
-visibility, a smaller worst-case gap than the oracle's (up to 5.3\%). The ranking holds over 240 runs with randomised rain on all six tracks and under
-changes of the hand-tuned settings. We also find that a low friction estimate inside a tire model is not
+visibility, comparable to the oracle's worst-case gap (up to 5.3\%). The ranking holds over 240 runs with randomised rain on all six tracks and, with two
+exceptions, under changes of the hand-tuned settings. We also find that a low friction estimate inside a tire model is not
 a safety margin, and that an unmodelled 50~ms actuation delay crashes the controller unless it is
 compensated.
 \end{abstract}
@@ -134,8 +134,8 @@ margin and hard constraints and the exact moving rain. Because closed-loop runs 
 constraints, a run can be slightly faster than it, so it is a reference, not a strict lower bound.
 
 \section{Results}
-All results come from the frozen code on one laptop (264 grid runs plus 314 robustness runs, 8 at a
-time).
+All results come from the frozen code on one laptop (264 grid runs plus 298 robustness runs, 8 at a
+time except six single-run timing runs).
 Flying laps are the second lap of a standing-start run; an exit step is a control step with the car's
 edge past the track edge; DNF means the car's centre stayed 0.3~m off the track, or the car stalled,
 for 1~s.
@@ -169,8 +169,9 @@ map is shown on its first lap, which ends where it left the track at the rain).}
 
 \textbf{Error bars on all tracks.} We repeated every level with the rain start moved within $\pm5\%$ of
 a lap and its strength in $[0.45,0.55]$, 5 placements per track at 0 and 3~m
-(Table~\ref{tab:mc-all}). The oracle's flying lap varies by 0.3~s on the synthetic track and 0.8~s on
-Oschersleben, so gaps below that are not claimed as effects. The ranking holds everywhere: the oracle
+(Table~\ref{tab:mc-all}). The oracle's flying lap varies by 0.3~s on the synthetic track, 0.8~s on
+Oschersleben and up to 1.2~s on the other tracks, so gaps below that are not claimed as effects. The
+ranking holds in total: the oracle
 finishes all 60 placements without an exit; onboard finishes 58 (exits in 10, 8 of them on
 Oschersleben, where its clean 3~m grid result is partly luck of the rain position); prob finishes 43;
 the map finishes 21, ten of them on IMS, whose rain zone is small, and 11 of the other 50.
@@ -203,8 +204,8 @@ horizon 10 or 20~m, floor 0.3 or 0.5, steering-rate weight $\times0.3$ or $\time
 Oschersleben, 3~m), the map never finishes Oschersleben, and oracle and onboard finish 34 of 36 runs.
 The horizon matters: 10 or 20~m instead of 15~m gives exits (up to 46 steps), and the two failures are
 the oracle at $c_\mu=0.90$ and onboard with a 20~m horizon, both on the synthetic track. The 15~m
-horizon was tuned, and the results depend on it. Dropping the friction margin ($c_\mu=1$) was
-0.15--0.75~s faster without exits.
+horizon was tuned, and the results depend on it. Dropping the friction margin ($c_\mu=1$) made
+oracle and onboard 0.15--0.75~s faster without exits.
 
 \textbf{Stress tests} (Table~\ref{tab:stress}). Rain at 0.35, below the $0.95\times0.4=0.38$ onboard
 assumes (A2 violated), still lets oracle and onboard finish both tracks, with exits on Oschersleben; at
@@ -214,8 +215,9 @@ oracle barely changes; at 30\% only the oracle on the synthetic track finishes. 
 in-sight measurement because beyond sight it plans with the felt friction. Planning there with its
 floor instead makes it robust to the 15\% error, without exits on either track, at a cost of 0.6~s
 (synthetic) and 1.6~s (Oschersleben) per lap. The stress runs exposed one implementation flaw: every
-level clipped its friction at the 0.4 floor, hiding rain below 0.4 even from the oracle. Only prob's
-quantile is clipped now; this changes no other result in this report.
+level clipped its friction at the 0.4 floor, hiding rain below 0.4 even from the oracle. Now only prob's
+quantile and onboard's braking friction (also within sight) are clipped; this changes no other result
+in this report.
 \maybeinput{tables/stress.tex}{table stress.tex}
 
 \textbf{LMPC.} With the oracle at full visibility and rain from lap 5, LMPC reaches 9.32~s dry against a
@@ -237,10 +239,12 @@ On these tracks the worth of terrain information is mostly safety, not lap time:
 (oracle) and a conservative one (tire feel with a braking floor) finish within 6\% and 3\% of the
 god's-eye lap at 3~m, while an optimistic dry map crashes with or without the speed-profile set; only
 stop-within-sight gets it round, at 1.5--1.7 times the lap time. The speed-profile terminal slack stayed
-below $10^{-6}$ in every run. Conservatism
+below $10^{-6}$ in every grid run; only stress runs that broke an assumption (rain below the floor, 30\%
+sensor bias, 150~ms delay) used it. Conservatism
 belongs in the braking friction of the terminal set, where recursive feasibility needs it, not in the
-tire model; used beyond sight, onboard's floor also protects against a biased surface sensor, at about
-1~s per lap. With delay compensation the controller tolerates actuation delays up to 150~ms.
+tire model; used beyond sight, onboard's floor also protects against a biased surface sensor, at 0.6--1.6~s
+per lap. With delay compensation, oracle and onboard finished both test tracks with delays of up to
+150~ms.
 
 \paragraph{Contributions.} \todo{one line per team member}
 

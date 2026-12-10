@@ -304,7 +304,7 @@ All metrics except the lap times are taken over the whole run, standing start in
    - no aerodynamic drag or rolling resistance;
    - friction is read at the centre of gravity, not at each wheel;
    - B and C are chosen by hand, not fitted to data.
-   The plant is not yet validated against F1TENTH Gym in the linear tire range, nor with friction-limit tests.
+   The plant is not yet validated against F1TENTH Gym in the linear tire range (friction-limit unit tests: `tests/test_plant_limits.py`).
 
 ## Final results (frozen code, Dec 8–9, one laptop)
 
@@ -330,10 +330,10 @@ Flying lap [s] at 3 m visibility, speed-profile terminal set (exit steps in brac
 ### Robustness (Dec 9, `scripts/robustness_rerun.ps1` → `results/robustness`, same laptop)
 
 - **Paired rain placements on all six tracks** (5 per level, 0 and 3 m, 240 runs incl. the final rerun's): oracle 60/60 finished without exits; onboard 58/60 (exits in 10, 8 on Oschersleben); prob 43/60; map 21/60, ten of them on IMS (small rain zone).
-- **Sensitivity** (`scripts/run_sensitivity.py`; one setting at a time on synthetic and Oschersleben at 3 m): the map never finishes Oschersleben; oracle and onboard finish 34 of 36. A 10 or 20 m horizon instead of 15 m gives exits (up to 46 steps); failures: oracle at c_mu = 0.90 and onboard with a 20 m horizon (synthetic). c_mu = 1 was 0.15–0.75 s faster without exits.
+- **Sensitivity** (`scripts/run_sensitivity.py`; one setting at a time on synthetic and Oschersleben at 3 m): the map never finishes Oschersleben; oracle and onboard finish 34 of 36. A 10 or 20 m horizon instead of 15 m gives exits (up to 46 steps); failures: oracle at c_mu = 0.90 and onboard with a 20 m horizon (synthetic). c_mu = 1 made oracle and onboard 0.15–0.75 s faster without exits.
 - **Delay**: 50 ms uncompensated → all DNF; with `SimConfig.delay_comp` 50, 100 and 150 ms → no exits, within 0.3 s of the undelayed laps.
 - **Stress** (`scripts/run_stress.py`): rain 0.35 → oracle and onboard finish (exits on Oschersleben); rain 0.30 → onboard DNF on Oschersleben. Sensor overstating in-sight friction by 15% → onboard DNF (synthetic) / 29 exit steps (Oschersleben); onboard planning beyond sight at its floor (`onboard_stage="floor"`) → no exits with that error, +0.6 / +1.6 s. prob with the mixture mean in the stages (`stage_mode="mean"`) is not better (10.29 s with 7 exits; DNF on Oschersleben).
-- **Fix found by the stress tests**: every level clipped its friction at the 0.4 floor, hiding rain below 0.4 even from the oracle. Only prob's quantile is clipped now; over every friction field of the final runs (46,080 comparisons) the beliefs are unchanged.
+- **Fix found by the stress tests**: every level clipped its friction at the 0.4 floor, hiding rain below 0.4 even from the oracle. Only prob's quantile and onboard's braking friction (also within sight) are clipped now; over every friction field of the final runs (46,080 comparisons) the beliefs are unchanged.
 - **Solve time**: mean 87–109 ms with 8 runs in parallel, 223–237 ms one at a time on this laptop, 53–67 ms on a second machine; above the 50 ms period.
 
 ### Reproducibility on a second machine (Dec 9)
@@ -545,13 +545,13 @@ Same plant, scenario and belief (synthetic, oracle, speed-profile set, 3 m, rain
 | 50 ms input delay (one control period) | DNF (53) | DNF (111) |
 | kinematic NMPC on the dynamic plant | 12.02 (19) | 12.01 (11) |
 
-Tire and mass errors of this size change the lap by at most 0.6 s and cause no exits. An unmodelled one-period delay makes both levels leave the track: the controller has no delay compensation, which is a limitation to state in the report. These runs are from a second machine; `scripts/final_rerun.ps1` repeats them on the report machine. Differences below about 0.2 s (e.g. B −15% vs none) are run-to-run noise.
+Tire and mass errors of this size change the lap by at most 0.6 s and cause no exits. An unmodelled one-period delay makes both levels leave the track: the controller has no delay compensation (added Dec 9: `SimConfig.delay_comp`), which is a limitation to state in the report. These runs are from a second machine; `scripts/final_rerun.ps1` repeats them on the report machine. Differences below about 0.2 s (e.g. B −15% vs none) are run-to-run noise.
 
 ## Open problems (next steps)
 
 1. **LMPC.** Rain is handled since the steering fix, and the dry pace is mostly back (9.32 s vs the 9.24 s benchmark on Dec 6). Still open: LMPC on the real tracks.
-2. **Prob level.** Rerun the paired rain experiment on the frozen controller for the report.
+2. **Prob level.** Done Dec 9: paired rain runs on all six tracks (`results/final/mc_*`, `results/robustness/mc_*`).
 3. **Show the terminal set's value differently.** After the steering fix the oracle finishes without it, and it does not keep the map level on track. Candidates: harsher scenarios (rain beyond sight on a fast corner), a terminal set built from the onboard floor for every level, or the feasibility argument itself.
-4. **Error bars.** Lap times vary by up to about 0.4 s between near-identical runs; report the spread from the paired rain placements (`results/final/mc_*`, step E2 of `scripts/final_rerun.ps1`) before comparing small gaps.
+4. **Error bars.** Done Dec 9: the oracle's lap varies by 0.1–1.2 s across rain placements depending on the track; gaps below that are not claimed as effects.
 5. **Freeze the controller and rerun every grid once** before the report, on one machine, with `--save-runs` so every configuration can be replayed. Every solver or penalty fix so far has shifted the numbers.
-6. **Plant validation.** `scripts/validate_plant.py` checks braking and a trimmed corner against analytical values. Still open: tests at the friction limit and a comparison with F1TENTH Gym in the linear tire range (Known issues 6).
+6. **Plant validation.** `scripts/validate_plant.py` checks braking and a trimmed corner against analytical values. Still open: a comparison with F1TENTH Gym in the linear tire range (friction-limit tests: `tests/test_plant_limits.py`) (Known issues 6).

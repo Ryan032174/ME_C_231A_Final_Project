@@ -365,8 +365,8 @@ def robustness_tables(rob):
         df["o"] = df["Track"].map({t: i for i, t in enumerate(TRACK_ORDER)})
         df = df.sort_values(["o", "Vis."], ascending=[True, False]).drop(columns="o").drop_duplicates()
         tex_table(df, os.path.join(tables, "mc_all_tracks.tex"),
-                  "Paired rain placements on every track (5 per level): finished, placements with a track exit, "
-                  "mean flying lap [s] of the finishers.", "tab:mc-all", wide=True)
+                  "Paired rain placements on every track (5 per level, speed-profile set; synthetic and Oschersleben "
+                  "from the final rerun): finished, placements with a track exit, mean flying lap [s] of the finishers.", "tab:mc-all", wide=True)
 
     # R2: sensitivity
     frames = [pd.read_csv(p) for p in sorted(glob.glob(os.path.join(rob, "sensitivity_*.csv")))]
