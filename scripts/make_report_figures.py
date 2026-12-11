@@ -297,14 +297,15 @@ def terminal_table(d, vis, path):
             s = sel[(sel["track"] == tr) & (sel["terminal"] == term)]
             if s.empty:
                 continue
-            r = {"Track": f"{tr} ({float(s['bench_lap_time'].iloc[0]):.2f})" if term == "profile" else "", "Terminal": term}
+            # track name on the first row, its god's-eye lap under it (keeps the column narrow)
+            r = {"Track": SHORT.get(tr, tr) if term == "profile" else f"({float(s['bench_lap_time'].iloc[0]):.2f})", "Terminal": term}
             for lv in LEVELS:
                 x = s[s["level"] == lv]
                 r[lv] = cell(x.iloc[0]) if len(x) else "--"
             rows.append(r)
     tex_table(pd.DataFrame(rows), path,
               f"Flying lap [s] (exit steps in brackets; DNF: did not finish) with the speed-profile set and with no "
-              f"terminal set, {vis_txt(vis).replace(' m', '~m')} visibility; god's-eye lap in brackets after the track. "
+              f"terminal set, {vis_txt(vis).replace(' m', '~m')} visibility; god's-eye lap in brackets under the track. "
               f"Stop within sight is in the text.",
               f"tab:terminals-{vis_txt(vis).replace(' m', '')}", wide=False)
 
