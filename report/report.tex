@@ -36,8 +36,8 @@ compare each level with an offline god's-eye lap on six tracks with rain over th
 short visibility with or without it, while the oracle and onboard finish every track with the nominal
 rain at 3~m visibility, within 5.3\% (one outlier run) and 2.9\% of the god's-eye lap. Over 30 randomised rain placements,
 each run at 0 and 3~m, onboard crossed the track edge in 10 of its 60 runs and the oracle in none of its 30 distinct
-runs. Putting a dry/wet mixture prior into prob's planned friction made it fail at 0~m on both
-placements tried, where the default finished, consistent with a low belief distorting the tire model.
+runs. Putting a dry/wet mixture prior into prob's planned friction made it leave the track at 0~m at the
+first corner, before the rain, where the default finished, consistent with a low belief distorting the tire model.
 Video: \todo{YouTube link}. Code: \url{https://github.com/Ryan032174/ME_C_231A_Final_Project}.
 \end{abstract}
 
@@ -188,8 +188,9 @@ and hard constraints and the exact rain. It is a reference, not a bound: the pla
 $c_\mu\mu$), closed-loop constraints are soft and IPOPT finds a local optimum.
 
 \section{Results}
-All results come from the frozen code on one laptop (about 670 closed-loop runs), except the 12
-delay-compensated runs, redone on Dec 11 on a second (Linux) machine. A grid run uses the nominal rain placement; a flying lap is the second lap of a standing-start run; an exit
+All results come from the frozen controller on one laptop (about 670 runs; the Dec 9 robustness runs
+add a fix to friction clipping that leaves every grid belief unchanged),
+except the 12 delay-compensated runs, redone on Dec 11 on a second (Linux) machine. A grid run uses the nominal rain placement; a flying lap is the second lap of a standing-start run; an exit
 step is a control step with the car's edge past the track edge; leaving the track (DNF) means the car's centre stayed
 0.3~m off the track, or the car stalled, for 1~s.
 
@@ -231,12 +232,12 @@ Oschersleben). The oracle finishes all 30 placements without an exit (its 0 and 
 result there depends on the rain position); prob 43; the map 21 (10 on IMS).
 \maybeinput{tables/mc_all_tracks.tex}{table mc\_all\_tracks.tex}
 
-\textbf{3. With the mixture prior in the stages, prob left the track at 0~m (2 trials per
-visibility).} A dry/wet mixture prior (wet probability 0.2, so its 5\% quantile falls in the wet mode)
-used in the stages made the car leave the track on two separate synthetic placements at 0~m, where the
-default prob finished both (with 2 exit steps each), and was 0.8~s slower than the default at 3~m; the mixture mean in the stages gave 7 exit steps on the synthetic track and did not
-finish Oschersleben, like the default (Table~\ref{tab:stress}). A low stage friction also lowers the
-predicted tire curve, a possible cause (not isolated). So the mixture is used only for $\mu_b$.
+\textbf{3. A mixture prior in the stages made prob leave the track at 0~m.} A dry/wet mixture prior
+(wet probability 0.2, so its 5\% quantile falls in the wet mode) in the stages left the track at the
+first corner, before the rain, identically on both synthetic placements tried, where the default prob
+finished both (2 exit steps each); at 3~m it was 0.8~s slower, and the mixture mean did no better
+(Table~\ref{tab:stress}). A low stage friction also lowers the predicted tire curve, a possible cause
+(not isolated). So the mixture is used only for $\mu_b$.
 
 \textbf{4. Parameter errors are tolerated; a kinematic model and an uncompensated delay are not}.
 $\pm15\%$ tire stiffness or $+10\%$ mass change the lap by at most 0.45~s, with exits in one case. A kinematic NMPC, even at 75\% of the believed
@@ -245,7 +246,7 @@ friction, is 2.0--2.4~s slower on the synthetic track (11--19 exit steps) and do
 through the queued commands (plant equations; beliefs from the measured position) lets both finish up
 to 150~ms within 0.41~s of the second machine's undelayed laps (Table~\ref{tab:stress} caption), without exits up to 100~ms; at 150~ms
 onboard has 14 exit steps on Oschersleben (Table~\ref{tab:stress}). Mean solve times were 22--451~ms per
-run on the laptop and 58--74~ms on the second machine, with
+run on the laptop (runs with logged times) and 58--74~ms on the second machine, with
 worst cases up to 2.6~s, so the controller is
 not real-time at 50~ms; the simulation does not charge for computation time, hence the delay tests.
 
