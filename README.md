@@ -25,7 +25,7 @@ python scripts/feasibility_check.py                                           # 
 
 Working on the repo as a team: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Defaults: `--model dyn` and `--scenario braking_rain`. A two-lap run takes about 40 s on the synthetic track and about 100 s on Oschersleben; on the report laptop solves averaged 87–109 ms with 8 runs in parallel and 223–237 ms one at a time. Run every script from the repository root (`python scripts/...`). The full reruns are `scripts/final_rerun.ps1` and `scripts/robustness_rerun.ps1` on Windows, or `bash scripts/final_rerun.sh` and `bash scripts/robustness_rerun.sh` on Linux/macOS (same steps). Saved run files store their settings, the git commit and the numpy/casadi versions in `meta.config`. Results depend slightly on the machine and library versions: the synthetic oracle lap at 3 m was 9.98 s on the report laptop and 9.71 s on a Linux machine (see the reproducibility section); outcomes reproduced for oracle, map and onboard (prob on Oschersleben flipped), lap times within 0.27 s.
+Defaults: `--model dyn` and `--scenario braking_rain`. A two-lap run takes about 40 s on the synthetic track and about 100 s on Oschersleben; on the report laptop solves averaged 206–247 ms per run, one run at a time. Run every script from the repository root (`python scripts/...`; use `python3` where `python` is not available, as on many Linux/macOS machines). The full reruns are `scripts/final_rerun.ps1` and `scripts/robustness_rerun.ps1` on Windows, or `bash scripts/final_rerun.sh` and `bash scripts/robustness_rerun.sh` on Linux/macOS (same steps). Saved run files store their settings, the git commit and the numpy/casadi versions in `meta.config`. Results depend slightly on the machine and library versions: the synthetic oracle lap at 3 m was 9.98 s on the report laptop and 9.71 s on a Linux machine (see the reproducibility section); outcomes reproduced for oracle, map and onboard (prob on Oschersleben flipped), lap times within 0.27 s.
 
 ## Layout
 
@@ -42,7 +42,7 @@ Defaults: `--model dyn` and `--scenario braking_rain`. A two-lap run takes about
 | `racing_mpc/benchmark.py` | God's-eye full-lap minimum-time OCPs, kinematic and dynamic, with time as a state so the rain front is exact. |
 | `racing_mpc/plots.py` | Single-run and sweep figures. |
 | `racing_mpc/runio.py` | Saves a run (log, predicted plans, track, friction) to `results/run_*.npz` for replay. |
-| `scripts/` | `run_demo.py` (one configuration), `run_sweep.py` (grid, parallel; `--save-runs` keeps every run for the viewers), `run_lmpc.py` (LMPC learning runs), `replay.py` and `driver_view.py` (2D animations of a saved run), `export_replay.py` (scenes for the 3D viewer), `fetch_osm.py` and `osm_scenery.py` (real surroundings from OpenStreetMap), `feasibility_check.py` (constraint-violation counts from saved runs). |
+| `scripts/` | `run_demo.py` (one configuration), `run_sweep.py` (grid, parallel; `--save-runs` keeps every run for the viewers), `run_lmpc.py` (LMPC learning runs), `replay.py` and `driver_view.py` (2D animations of a saved run), `export_replay.py` (scenes for the 3D viewer), `fetch_osm.py` and `osm_scenery.py` (real surroundings from OpenStreetMap), `feasibility_check.py` (constraint-violation counts from saved runs); experiments for the report: `run_rain_mc.py`, `run_mismatch.py`, `run_sensitivity.py`, `run_stress.py`, `validate_plant.py`, `run_corner_preview.py`; `make_report_figures.py` (report figures and tables). |
 | `viewer/replay.html` | 3D replay in the browser (three.js); see "3D replay" below. |
 
 ## Replay visualizer
@@ -107,7 +107,7 @@ For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ �
 - **Kinematic bicycle (`--model kin`, `nmpc.py`):** x = [e_y, e_ψ, v], u = [a, δ], integrated with RK4 in s. It needs 75% of the believed friction (Known issues 1).
 - N = 30 stages with Δs = 0.5 m, so the horizon is 15 m. Visibility sets where the true friction ends and the belief starts (see Information levels).
 - Friction, normalized: kinematic (a/μ_k g)² + (a_y/μ_k g)² ≤ 1 with a_y = v² tan δ / L; dynamic (a/μ_k g)² ≤ 1 per axle, with the lateral share built into the tire law.
-- Track bounds, slip angles and the terminal constraint are soft (slack variables with large penalties); the friction limit, input limits and state bounds are hard. The exact problem is written out under "Exact formulation and guarantees" below.
+- Track bounds, slip angles and the terminal constraint are soft (slack variables with large penalties); the friction limit (dynamic model; soft for `--model kin`), input limits and state bounds are hard. The exact problem is written out under "Exact formulation and guarantees" below.
 
 **Terminal options** (`NMPCConfig.terminal`):
 
@@ -115,7 +115,7 @@ For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ �
 |---|---|---|
 | `none` | — | Baseline with no feasibility guarantee. |
 | `stop` | v_k² ≤ 2 μ_b g (F − s_k) at every stage, with F = s_car + visibility | The proposal's stop-within-sight constraint. It caps speed at about √(2 μ_b g · d_vis). As implemented it is relaxed beyond the visibility limit; see "Exact formulation and guarantees". |
-| `profile` | v_N ≤ v_safe(s_N) | v_safe comes from a backward pass over the next 40 m of known geometry, with braking friction μ_b set by the information level. Under A1–A5 below it keeps the NMPC nominally recursively feasible; staying on the road additionally needs S (belief ≤ truth). |
+| `profile` | v_N ≤ v_safe(s_N) | v_safe comes from a backward pass over the next 40 m of known geometry, with braking friction μ_b set by the information level. Under A1–A5 below it keeps the NMPC nominally recursively feasible; a safety argument would also need S (belief ≤ truth). |
 | `lmpc` | terminal state in the convex hull of stored states near s_N from previous laps, terminal cost Q = recorded time to cover the next 30 m | Rosolia & Borrelli; `run_lmpc.py`. The first laps are driven with `profile` to fill the safe set. |
 
 **Visibility as a preview range.** Within it, every level knows the true μ, as if a road-surface sensor (for example a camera classifying wet and dry asphalt) measured it, and fog shortens that range. Beyond it, each level uses its belief. At 0 m a level knows only the friction under its tires and uses its belief over the whole 15 m horizon. The perfect estimate inside the range is an idealization; a noisy sensor is a possible robustness check.
@@ -152,7 +152,7 @@ Each trial gives `map`, `gaussian` (old prior) and `prob` identical rain, with a
 
 ## Exact formulation and guarantees
 
-What the controller solves, what each terminal set guarantees, and under which assumptions. File and line references are to `ryan/final` as merged for the report.
+What the controller solves, what each terminal set guarantees, and under which assumptions. File and line references are to this branch.
 
 ### The optimization problem (dynamic NMPC, `racing_mpc/nmpc_dyn.py`, lines 107–166)
 
@@ -212,24 +212,24 @@ $d$ is the distance past the visibility limit; within visibility every level use
 
 The terminal set is a speed cap, $\mathcal X_f = \{x : v_{x,N} \le v_{\text{safe}}(s_N)\}$; it does not constrain $e_y$, $e_\psi$, $v_y$, $r$ or $\delta$, and the NMPC has no terminal cost.
 
-**Proposition (nominal recursive feasibility).** If the problem is feasible with zero slack at one step, it is feasible with zero slack at the next, as long as:
+**Claim (nominal recursive feasibility, informal).** If the problem is feasible with zero slack at one step, it is feasible with zero slack at the next, as long as:
 
 1. **A1, nominal model:** the plant equals the prediction model, including the friction the model uses ($c_\mu\mu_k$). This never holds exactly here: the plant's tires use μ and it has a steering servo.
 2. **A2, consistent braking friction:** where the tail is appended, the braking friction does not exceed the stage friction ($c_\mu\mu_b \le c_\mu\mu_k$; strictly $\sqrt{0.98}$ of it, see the approximations below).
-3. **A3, no downward revision:** no belief ($\mu_k$ or $\mu_b$) at a given point decreases between steps.
+3. **A3, unchanged beliefs:** the stage friction $\mu_k$ on the overlapping horizon is unchanged between steps (it also sets the tire curve, so an upward revision breaks the shifted plan too), and no braking friction $\mu_b$ in the window decreases.
 4. **A4, known geometry:** the 40 m of track past the horizon is known; in our setup the track map is exact and only friction is uncertain.
-5. **A5, $\mathcal X_f$ is control invariant:** the model can follow the braking profile laterally. This is assumed, not enforced.
+5. **A5, one braking step is followable:** from the predicted terminal state the model can follow one step of the braking profile within all stage constraints. This is not true on all of $\mathcal X_f$ (which leaves $e_y, e_\psi, v_y, r, \delta$ free, so it contains states heading off the track); it is assumed, not enforced.
 
-**Why.** Shift the plan by the distance the car travelled in one control period ($v\,dt$, 0.15–0.5 m, at most one interval; the tail is interpolated onto the new grid, an error we neglect) and append a step along the braking profile: the new terminal node lies on the profile, and its own 40 m window reaches further, so its cap is at least as high. The pass uses the full $c_\mu\mu_b g$ (the stage allows $\sqrt{0.98}$ of it) and evaluates the friction ellipse at the lower speed of each step; both are about 1% approximations, so the statement is approximate.
+**Why.** Shift the plan by the distance the car travelled in one control period ($v\,dt$, 0.15–0.5 m, at most one interval; the tail is interpolated onto the new grid, an error we neglect) and append a step along the braking profile: the new terminal node lies on the profile, and its own 40 m window reaches further, so its cap is at least as high. The pass uses the full $c_\mu\mu_b g$ (the stage allows $\sqrt{0.98}$ of it) and evaluates the friction circle at the lower speed of each step; both are about 1% approximations, so the statement is approximate.
 
-**Feasibility is not safety.** The true friction does not appear above. Safety on the real car also needs **(S) the belief not to exceed the true friction** ($c_\mu\mu_k \le \mu_{\text{true}}$ on the stages, $c_\mu\mu_b \le \mu_{\text{true}}$ in the window), and even S does not certify it because A1 fails.
+**Feasibility is not safety.** The true friction does not appear above. A safety argument would also need **(S) the belief not to exceed the true friction** ($c_\mu\mu_k \le \mu_{\text{true}}$ on the stages, $c_\mu\mu_b \le \mu_{\text{true}}$ in the window). S is not necessary in practice (onboard violates it in its stages and still finishes the grid runs) and not sufficient here, because A1 fails.
 
-| Level | S (belief ≤ truth) | A3 (no downward revision) | Comment |
+| Level | S (belief ≤ truth) | A3 (beliefs unchanged between steps) | Comment |
 |---|---|---|---|
 | oracle | yes on flying laps: the rain is static after lap 1, so the broadcast equals the truth at every visibility | yes on flying laps (on lap 1 a broadcast lowers μ as the rain spreads) | full information on the measured laps |
-| map | no: dry map in the rain | yes (static) | feasible but unsafe: terminal slack stays near zero on converged solves while the car crashes |
-| onboard | window: yes for visibility < 15 m (constant floor 0.4, below every friction in our scenarios; rain gives 0.5). Stages: no, unseen stages use the felt friction (1.0 on dry road even with rain ahead) | window: yes. Stages: no, they drop when the car enters rain | safe braking, optimistic stages; a 20 m horizon (more stages under the felt friction) made onboard leave the synthetic track |
-| prob | window: yes below about 13 m visibility (the mixture quantile reaches the 0.4 floor about 1.5 m past sight). Stages: the Gaussian quantile is above the rain value only about 3 m past sight and at the 0.4 floor beyond about 3.6 m, so most of the horizon plans with 0.4 in the tire model on dry road | yes | optimistic band near the frontier, tire-model error beyond it |
+| map | no: dry map in the rain | no once rain comes into sight (the in-sight truth replaces the dry map, 1.0 → 0.5); yes on dry road | terminal slack stays near zero on converged solves while the car crashes; this is an observation, not a consequence of the claim |
+| onboard | window: yes for visibility < 15 m (constant floor 0.4, below every friction in our scenarios; rain gives 0.5). Stages: no, unseen stages use the felt friction (1.0 on dry road even with rain ahead) | window: yes beyond sight (constant 0.4); within sight $\max(\mu, 0.4)$, so rain below 0.4 breaks A2 there. Stages: no, they change with the felt friction | safe braking, optimistic stages; a 20 m horizon (more stages under the felt friction) made onboard leave the synthetic track |
+| prob | window: yes below about 13 m visibility (the mixture quantile reaches the 0.4 floor about 1.5 m past sight). Stages: the Gaussian quantile is above the rain value only about 3 m past sight and at the 0.4 floor beyond about 3.6 m, so most of the horizon plans with 0.4 in the tire model on dry road | no: the stage belief jumps from about 0.47 (floor region) to the in-sight truth as road comes into sight | optimistic band near the frontier, tire-model error beyond it |
 
 **What is not claimed.**
 
@@ -237,7 +237,7 @@ The terminal set is a speed cap, $\mathcal X_f = \{x : v_{x,N} \le v_{\text{safe
 - **No lateral guarantee.** A5 is assumed, not enforced.
 - **No guarantee for `stop` as implemented** (see its limitation above), and none for `none`.
 - **LMPC's guarantee** needs identical conditions on every lap (rain breaks that by design), a full cost-to-go (ours is truncated at 30 m) and an invariant safe set (the convex hull is not invariant for the nonlinear model).
-- **Zero terminal slack is not safety.** In the final grid every speed-profile run kept terminal slack below 1e-6 on converged solves, including map runs that crashed: it measures consistency with the belief. The 71 failed solves (8 runs) ended with large terminal slack; they replay the previous plan.
+- **Zero terminal slack is not safety.** In the final grid every speed-profile run kept terminal slack below 1e-6 on converged solves, including map runs that crashed: it measures consistency with the belief. The 71 failed solves (8 runs) replay the previous plan; their last iterates had terminal slack 0.86–5.5 (`max_terminal_slack_failed` in `feasibility_check.py --csv`).
 
 **How it is measured.** A step counts as a terminal violation when `slack_term` $> 10^{-3}$ in the run log. On Nov 26 (32 runs, before the freeze), the 14 runs that finished had 0 terminal violations in 10,204 solves; failures showed up in the stage constraints instead (track and slip slacks) for optimistic beliefs. This is recomputed after the final rerun with
 
@@ -311,7 +311,7 @@ All metrics except the lap times are taken over the whole run, standing start in
 
 ## Final results (frozen code, Dec 8–9, one laptop)
 
-Produced by `scripts/final_rerun.ps1` into `results/final` (not committed; ~4 MB without the run files). `scripts/make_report_figures.py` turns them into `results/final/tables/*.tex` and `figures/*.png`; the report includes the copies committed under `report/figures` and `report/tables`. Everything below this section is earlier and provisional.
+Produced by `scripts/final_rerun.ps1` into `results/final` (not committed; ~4 MB without the run files). `scripts/make_report_figures.py` turns them into `results/final/tables/*.tex` and `figures/*.png`; the report includes the copies committed under `report/figures` and `report/tables`. Below this section, the synthetic-track and LMPC tables of Nov 27 are pre-freeze records; the real-track and 0 m tables were updated to the frozen rerun (each section says which).
 
 Flying lap [s] at 3 m visibility, speed-profile terminal set (exit steps in brackets):
 
@@ -334,14 +334,15 @@ Flying lap [s] at 3 m visibility, speed-profile terminal set (exit steps in brac
 
 - **Paired rain placements on all six tracks** (5 per level, 0 and 3 m, 240 runs incl. the final rerun's): oracle 60/60 finished without exits; onboard 58/60 (exits in 10, 8 on Oschersleben); prob 43/60; map 21/60, ten of them on IMS (small rain zone).
 - **Sensitivity** (`scripts/run_sensitivity.py`; one setting at a time on synthetic and Oschersleben at 3 m): the map never finishes Oschersleben; oracle and onboard finish 34 of 36. A 10 or 20 m horizon instead of 15 m gives exits (up to 46 steps); failures: oracle at c_mu = 0.90 and onboard with a 20 m horizon (synthetic). c_mu = 1 made oracle and onboard 0.15–0.76 s faster without exits.
-- **Delay**: 50 ms uncompensated → all DNF; with `SimConfig.delay_comp` 50, 100 and 150 ms → no exits, within 0.3 s of the undelayed laps.
-- **Stress** (`scripts/run_stress.py`): rain 0.35 → oracle and onboard finish (exits on Oschersleben); rain 0.30 → onboard DNF on Oschersleben. Sensor overstating in-sight friction by 15% → onboard DNF (synthetic) / 29 exit steps (Oschersleben); onboard planning beyond sight at its floor (`onboard_stage="floor"`) → no exits with that error; nominal cost +0.6 / +1.6 s per lap (without the bias), and 0.3 / 0.7 s above the unbiased lap under the bias. prob with the mixture mean in the stages (`stage_mode="mean"`) is not better (10.29 s with 7 exits; DNF on Oschersleben).
-- **Fix found by the stress tests**: every level clipped its friction at the 0.4 floor, hiding rain below 0.4 even from the oracle. Only prob's quantile and onboard's braking friction (also within sight) are clipped now; over every friction field of the final runs (46,080 comparisons) the beliefs are unchanged.
-- **Solve time**: mean 87–109 ms with 8 runs in parallel and 223–237 ms one at a time on this laptop (means per level; single runs 206–247 ms), 53–67 ms on a second machine; above the 50 ms period.
+- **Delay**: 50 ms uncompensated → all DNF. With `SimConfig.delay_comp` (the state is predicted through the queued commands with the plant's own equations and the NMPC's parameters) both levels finish at 50, 100 and 150 ms: the oracle without exits and within 0.4 s of its undelayed laps; onboard without exits on the synthetic track and with 6, 7 and 28 exit steps on Oschersleben (30.02, 30.12, 30.44 s vs 29.66 s). At 150 ms the oracle on Oschersleben used the terminal slack (1.19) on converged solves.
+- **Delay-compensation fix (Dec 11)**: the first version also evaluated the friction beliefs from the predicted position, which moved the visibility limit forward by v·delay (up to about 1.5 m at 150 ms) and gave the controller friction it had not yet measured. The beliefs now use the measured position (`sim.py`). The 12 compensated runs (`run_mismatch.py --cases delay_comp delay2_comp` and `run_stress.py --cases delay3_comp`, synthetic and Oschersleben) were rerun with the fix; no other result uses delay compensation. Before the fix all compensated runs were clean.
+- **Stress** (`scripts/run_stress.py`): rain 0.35 → oracle and onboard finish (exits on Oschersleben); rain 0.30 → onboard DNF on Oschersleben. Sensor overstating in-sight friction by 15% → onboard DNF (synthetic) / 29 exit steps (Oschersleben); onboard planning beyond sight at its floor (`onboard_stage="floor"`) → no exits with that error; nominal cost +0.6 / +1.6 s per lap (without the bias), and 0.3 / 0.7 s above the unbiased lap under the bias. prob with the mixture mean in the stages (`stage_mode="mean"`) is not better (10.29 s with 7 exits; DNF on Oschersleben). Two further cases are not in the report table: `prob_mean_vis0` (the mixture mean in the stages at 0 m) does not finish either track, and `rain_0.30_fast_oracle` (oracle broadcasting every 50 ms) gives the same laps as the 1 s broadcast (10.47 s and 31.01 s), because on flying laps the rain is static.
+- **Fix found by the stress tests**: every level clipped its friction at the 0.4 floor, hiding rain below 0.4 even from the oracle. Only prob's quantile and onboard's braking friction (also within sight) are clipped now; over every friction field of the final runs (46,080 comparisons, a one-off check not kept in the repository) the beliefs are unchanged.
+- **Solve time**: one run at a time on this laptop, 206–247 ms per run (per-level means 223–237 ms; map and prob timed on the synthetic track only); in the parallel grid (8 runs at once, all visibilities) the per-level means were 87–109 ms; 53–67 ms on a second machine (separate check, not in `results/`); all above the 50 ms period.
 
 ### Reproducibility on a second machine (Dec 9)
 
-The 3 m speed-profile runs of the synthetic track and Oschersleben were rerun on a second machine (Linux, different CPU) from the same code. Flying lap [s], exit steps in brackets, report laptop vs second machine:
+The 3 m speed-profile runs of the synthetic track and Oschersleben were rerun on a second machine (Linux, different CPU) from the same code. This was a separate check; its CSVs are not part of `results/`, so the numbers below are quoted from that run. Flying lap [s], exit steps in brackets, report laptop vs second machine:
 
 | | oracle | map | onboard | prob |
 |---|---|---|---|---|
@@ -369,7 +370,7 @@ Flying lap times [s]. The god's-eye OCP gives 10.56 s. Figures and CSV are in `d
 
 `--model dyn` runs at 95% of the believed friction with no slip past the tire peak. Dry, it reached 9.30 s against a 9.21 s benchmark (before the steering-penalty change in 9f523c9).
 
-**Provisional numbers.** All results below were rerun overnight on Nov 26–27 on one machine after the steering-rate penalty change (9f523c9). The controller was not frozen yet (it was frozen on Dec 8), so every table was regenerated after the controller freeze. Flying lap times [s] with the rain on. The god's-eye OCP gives 9.48 s. "(n×)" counts steps with the car's edge outside the track. DNF means the car left the track or stalled for 1 s. The figure `docs/figures/sweep_dyn_braking_rain_rain_lap_time.png` predates this rerun.
+**Pre-freeze numbers (synthetic track).** All results in this table were rerun overnight on Nov 26–27 on one machine after the steering-rate penalty change (9f523c9). The controller was not frozen yet (it was frozen on Dec 8), so every table was regenerated after the controller freeze. Flying lap times [s] with the rain on. The god's-eye OCP gives 9.48 s. "(n×)" counts steps with the car's edge outside the track. DNF means the car left the track or stalled for 1 s. The figure `docs/figures/sweep_dyn_braking_rain_rain_lap_time.png` predates this rerun.
 
 | terminal | level | 3 m | 8 m | full |
 |---|---|---|---|---|
@@ -422,7 +423,7 @@ Provisional rerun, Nov 27, after the steering-penalty fix (9f523c9); rain arrive
 
 - In the rain (laps 5–8) onboard LMPC is no better than the NMPC (9.76–9.80 vs 9.60–10.02 s): rain breaks the same-every-lap assumption its safe set relies on. These replace the provisional onboard row above.
 
-## Real tracks (f1tenth_racetracks), provisional rerun Nov 27
+## Real tracks (f1tenth_racetracks), frozen rerun Dec 8–9
 
 ```bash
 git clone https://github.com/f1tenth/f1tenth_racetracks ../f1tenth_racetracks   # GPL-3.0, not vendored
@@ -432,7 +433,7 @@ python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4 --track ../f1tenth_rac
 
 - **Tracks:** Oschersleben (258 m), IMS, Montreal, Spielberg and Zandvoort, all with 1.1 m half-width. Raw centerlines are smoothed with a 1 m Gaussian (`load_f1tenth_csv(smooth=1.0)`), because the raw points produce spurious curvature spikes (radius down to 0.44 m on some tracks).
 - **Rain:** placed automatically over each track's biggest braking zone (`friction.biggest_braking_zone`): μ × 0.5 from 6 m before braking starts to 2 m past the apex. A terrain patch that would overlap the rain is moved, so rain never lands on a wet patch (this changes only Spielberg).
-- **Provisional:** same overnight rerun and caveats as the synthetic table above.
+- **Frozen numbers:** the tables below were updated to the frozen rerun (Dec 8–9) and match `results/final` exactly, unlike the synthetic table above, which is a pre-freeze record (some cells differ from the frozen grid, e.g. the speed-profile oracle).
 
 **Oschersleben** (god's-eye OCP 28.83 s):
 
@@ -523,11 +524,11 @@ python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4 --track ../f1tenth_rac
 - **Result:** 0 failures in 801 solves on an oracle lap, down from 28.
 - **Steering-rate penalty (9f523c9).** With the old weight (r_ddelta = 1e-3) the controller flicked the steering in fast S-bends at 10 m/s and slid at 40–48° sideslip on IMS and Zandvoort. Raising it to 0.01 removes the slides; the oracle lap gets about 0.2–0.4 s slower on the synthetic track and Oschersleben.
 
-## Zero visibility: tires only (pilot, Dec 6)
+## Zero visibility: tires only (frozen rerun Dec 8–9; first run as a pilot on Dec 6)
 
-Pilot before the freeze; the final 0 m results are in the final-results section above.
+The tables in this section were updated to the frozen rerun and match `results/final` exactly.
 
-With `--vis 0`, every level knows only the friction under its tires and uses its belief over the whole horizon. Stop-within-sight is skipped (it would have to stop in 0 m). Flying lap [s], no terminal set / speed-profile set, one run per cell, god's-eye OCP in brackets. Provisional, like the tables above.
+With `--vis 0`, every level knows only the friction under its tires and uses its belief over the whole horizon. Stop-within-sight is skipped (it would have to stop in 0 m). Flying lap [s], no terminal set / speed-profile set, one run per cell, god's-eye OCP in brackets.
 
 | track (god's-eye) | oracle | onboard | map | prob |
 |---|---|---|---|---|
@@ -568,7 +569,7 @@ Moved here from the report for space. Flying lap [s], track-exit steps in bracke
 | kinematic NMPC | oracle | 12.02 (19) | DNF |
 | | onboard | 12.01 (11) | DNF |
 
-Tire and mass errors change the lap by at most 0.45 s, with exits in one case. With delay compensation (`SimConfig.delay_comp`), 50–150 ms delays give no exits (see Robustness above).
+Tire and mass errors change the lap by at most 0.45 s, with exits in one case. With delay compensation (`SimConfig.delay_comp`), every car finishes up to 150 ms; onboard has exit steps on Oschersleben (see Robustness above).
 
 ## Open problems (next steps)
 

@@ -135,9 +135,12 @@ def fig_gap(d, vis, path, mc_dirs=()):
                 continue
             bench = float(x["bench_lap_time"].iloc[0])
             if x["finished"].iloc[0]:
+                exits = x["n_track_exit"].iloc[0] > 0  # finished with exit steps: lighter bar and a star
                 ax.bar(xpos, x["gap"].iloc[0], w * 0.9, color=COLORS[lv], hatch=HATCH[lv], edgecolor="white",
-                       linewidth=0, label=lv if i == 0 else None)
-                tops.append(x["gap"].iloc[0])
+                       linewidth=0, alpha=0.4 if exits else 1.0, label=lv if i == 0 else None)
+                if exits:
+                    ax.text(xpos, max(x["gap"].iloc[0], 0) + 0.03, "*", ha="center", va="bottom", fontsize=8, color=INK)
+                tops.append(x["gap"].iloc[0] + (0.15 if exits else 0))
             else:
                 ax.plot(xpos, 0, marker="x", color=INK, markersize=5, markeredgewidth=1.4, linestyle="none")
                 if i == 0:
@@ -301,7 +304,7 @@ def terminal_table(d, vis, path):
             rows.append(r)
     tex_table(pd.DataFrame(rows), path,
               f"Flying lap [s] (exit steps in brackets; DNF: did not finish) with the speed-profile set and with no "
-              f"terminal set, {vis_txt(vis)} visibility. Stop within sight is in the text.",
+              f"terminal set, {vis_txt(vis).replace(' m', '~m')} visibility. Stop within sight is in the text.",
               f"tab:terminals-{vis_txt(vis).replace(' m', '')}", wide=False)
 
 
@@ -346,6 +349,7 @@ def fig_speed(res, path, track="Oschersleben", vis="3m"):
     runs = {lv: os.path.join(res, "runs", f"run_{track}_dyn_{lv}_profile_vis{vis}_rain.npz") for lv in ("oracle", "map", "onboard")}
     runs = {k: v for k, v in runs.items() if os.path.exists(v)}
     if not runs:
+        print(f"skip {path}: no run files in {os.path.join(res, 'runs')} (rerun with --save-runs)")
         return
     fig, ax = plt.subplots(figsize=(3.5, 2.3), layout="constrained")
     for lv, p in runs.items():
@@ -478,9 +482,10 @@ def robustness_tables(rob, final="results/final"):
                     r[f"{'Syn.' if tr == 'synthetic' else tr[:4] + '.'} {lv}"] = x["c"].iloc[0] if len(x) else "--"
             rows.append(r)
         tex_table(pd.DataFrame(rows), os.path.join(tables, "stress.tex"),
-                  "Stress tests at 3 m visibility with rain and the speed-profile set: flying lap [s], exit steps in "
-                  "brackets. Rain below 0.4 is below the braking floor; the sensor rows overstate the friction measured "
-                  "within sight; delays are whole 50 ms control periods.", "tab:stress", wide=True)
+                  "Stress tests at 3~m visibility with rain and the speed-profile set (Syn.: synthetic, Osch.: "
+                  "Oschersleben): flying lap [s], exit steps in brackets. Rain below 0.4 is below the braking floor; the "
+                  "sensor rows overstate the friction measured within sight; delays are whole 50~ms control periods.",
+                  "tab:stress", wide=True)
     print(tables)
 
 
@@ -490,8 +495,10 @@ def main():
     ap.add_argument("--robustness", default="results/robustness", help="output of scripts/robustness_rerun.ps1")
     ap.add_argument("--copy-to", default=None, metavar="DIR",
                     help="also copy the files the report includes into DIR/figures and DIR/tables (e.g. report)")
-    ap.add_argument("--strict", action="store_true", help="fail if any file the report includes was not produced")
+    ap.add_argument("--strict", action="store_true", help="fail if any file the report includes was not written by this run")
     a = ap.parse_args()
+    import time
+    t_start = time.time()
     figs, tables = os.path.join(a.results, "figures"), os.path.join(a.results, "tables")
     os.makedirs(figs, exist_ok=True)
     os.makedirs(tables, exist_ok=True)
@@ -518,7 +525,8 @@ def main():
     report_files = [os.path.join(figs, "gap_vis3.png"), os.path.join(figs, "speed_oschersleben_vis3.png"),
                     os.path.join(tables, "terminals_vis3.tex"),
                     os.path.join(a.robustness, "tables", "mc_all_tracks.tex"), os.path.join(a.robustness, "tables", "stress.tex")]
-    missing = [f for f in report_files if not os.path.exists(f)]
+    # a file counts only if this run wrote it (an old copy in the input folders does not)
+    missing = [f for f in report_files if not os.path.exists(f) or os.path.getmtime(f) < t_start - 1]
     if missing:
         print("missing report inputs: " + ", ".join(missing))
         if a.strict:

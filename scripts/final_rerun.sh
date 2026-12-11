@@ -64,7 +64,7 @@ done
 # LMPC vs NMPC (synthetic, rain from lap 5): oracle at full visibility, onboard at 3 m
 step "$OUT/lmpc_oracle/lmpc_oracle_laps8_rain5__nmpc.npz" "LMPC oracle" \
     "$PY" scripts/run_lmpc.py --laps 8 --rain-lap 5 --level oracle --with-nmpc --out "$OUT/lmpc_oracle"
-step "$OUT/lmpc_onboard_vis3/lmpc_onboard_laps8_rain5__nmpc.npz" "LMPC onboard 3 m" \
+step "$OUT/lmpc_onboard_vis3/lmpc_onboard_vis3m_laps8_rain5__nmpc.npz" "LMPC onboard 3 m" \
     "$PY" scripts/run_lmpc.py --laps 8 --rain-lap 5 --level onboard --vis 3 --with-nmpc --out "$OUT/lmpc_onboard_vis3"
 
 # Plant validation
@@ -78,7 +78,7 @@ for f in "$OUT"/lmpc_*/lmpc_*.npz; do
     [ -e "$dest" ] || cp "$f" "$dest"
 done
 
-# Feasibility statistics and report figures (always regenerated: cheap)
+# Feasibility statistics (skipped once feasibility.csv exists) and report figures (always regenerated)
 step "$OUT/feasibility.csv" "feasibility check" \
     "$PY" scripts/feasibility_check.py --results "$OUT/runs" --csv "$OUT/feasibility.csv"
 echo "run   report figures"

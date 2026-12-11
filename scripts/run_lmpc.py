@@ -12,8 +12,6 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-import numpy as np  # noqa: E402
-
 from racing_mpc.benchmark import min_time_lap_dyn  # noqa: E402
 from racing_mpc.friction import FrictionField, default_field  # noqa: E402
 from racing_mpc.info import FrictionBelief  # noqa: E402
@@ -43,9 +41,11 @@ def main():
     if a.rain_lap > a.laps:
         ap.error("--rain-lap is after the last lap, so the run would stay dry")
     os.makedirs(a.out, exist_ok=True)
-    tag0 = f"lmpc_{a.level}_laps{a.laps}{f'_rain{a.rain_lap}' if a.rain_lap else ''}{'_cap' if a.cap else ''}{'_filter' if a.filter else ''}"
-    if os.path.exists(os.path.join(a.out, f"{tag0}.npz")) and not a.force:
-        sys.exit(f"{os.path.join(a.out, tag0 + '.npz')} exists; pass --force to overwrite it or --out to write elsewhere")
+    vis_tag = "" if a.vis > 1e6 else f"_vis{a.vis:g}m"  # full visibility keeps the original name
+    tag = (f"lmpc_{a.level}{vis_tag}_laps{a.laps}{f'_rain{a.rain_lap}' if a.rain_lap else ''}"
+           f"{'_cap' if a.cap else ''}{'_filter' if a.filter else ''}")
+    if os.path.exists(os.path.join(a.out, f"{tag}.npz")) and not a.force:
+        sys.exit(f"{os.path.join(a.out, tag + '.npz')} exists; pass --force to overwrite it or --out to write elsewhere")
 
     track = synthetic_track()
     fric: FrictionField = default_field(track.L, rain=False)
@@ -68,7 +68,6 @@ def main():
     bench = min_time_lap_dyn(track, default_field(track.L, rain=False), cfg)
     bench_wet = min_time_lap_dyn(track, fric, cfg, t_start=t_rain["t"])["lap_time"] if t_rain else None
     out = dict(lap_times=res["lap_times"], bench_dry=bench["lap_time"], bench_wet=bench_wet, metrics=res["metrics"])
-    tag = f"lmpc_{a.level}_laps{a.laps}{f'_rain{a.rain_lap}' if a.rain_lap else ''}{'_cap' if a.cap else ''}{'_filter' if a.filter else ''}"
     with open(os.path.join(a.out, f"{tag}.json"), "w") as fh:
         json.dump(out, fh, indent=2, default=float)
     print(json.dumps(out, indent=2, default=float))

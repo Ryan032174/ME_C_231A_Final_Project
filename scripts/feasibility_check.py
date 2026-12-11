@@ -4,7 +4,7 @@
     python scripts/feasibility_check.py results/run_A.npz results/run_B.npz --tol 1e-3 --csv feas.csv
 
 A step counts when the logged slack exceeds --tol. Only steps whose solve succeeded are counted; failed
-solves are reported separately. A terminal count indicates that the solver used the terminal slack at
+solves are reported separately (with the largest terminal slack of their last iterate). A terminal count indicates that the solver used the terminal slack at
 that step; with an exact penalty, that means the hard-constrained problem had no solution there
 (see README, "Exact formulation and guarantees"). Runs come from run_demo.py, run_lmpc.py or
 run_sweep.py --save-runs.
@@ -20,8 +20,8 @@ import sys
 import numpy as np
 
 RUN = re.compile(r"^run_(?P<track>.+?)_(?P<model>dyn|kin)_(?P<level>oracle|map|onboard|prob)_"
-                 r"(?P<term>none|profile|stop|lmpc)_vis(?P<vis>[0-9.e+-]+m|full)(?:_rain)?\.npz$")
-LMPC = re.compile(r"^lmpc_(?P<level>oracle|map|onboard|prob)_laps(?P<laps>\d+).*?(?P<nmpc>__nmpc)?\.npz$")
+                 r"(?P<term>none|profile|stop|lmpc)_vis(?P<vis>[0-9.e+-]+m|full)(?:_rain)?(?:_[A-Za-z0-9.]+)*\.npz$")
+LMPC = re.compile(r"^lmpc_(?P<level>oracle|map|onboard|prob)(?:_vis[0-9.]+m)?_laps(?P<laps>\d+).*?(?P<nmpc>__nmpc)?\.npz$")
 
 
 def describe(path):
@@ -63,6 +63,7 @@ def check(path, tol):
                 steps=n, failed_solves=int(np.sum(~ok)), terminal_steps=int(np.sum(term_steps)),
                 terminal_slack_steps=int(np.sum(term_steps & (term_slack > tol))),
                 max_terminal_slack=float(term_slack[term_steps].max()) if term_steps.any() else 0.0,
+                max_terminal_slack_failed=float(term_slack[~ok].max()) if (~ok).any() else 0.0,
                 track_slack_steps=int(np.sum(ok & (sw > tol))),
                 slip_or_friction_slack_steps=int(np.sum(ok & (sf > tol))))
 

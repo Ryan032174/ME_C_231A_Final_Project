@@ -48,6 +48,8 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
     pending = []  # commands waiting for actuation (input_delay)
     model_plant = Plant(vp)  # the NMPC's own model, used only for delay compensation
     dyn = isinstance(c, DynNMPCConfig)
+    if cfg.delay_comp and not dyn:
+        raise ValueError("delay_comp is implemented for the dynamic NMPC only")
     lmpc = dyn and c.terminal == "lmpc"
     if lmpc:
         from dataclasses import replace
@@ -144,7 +146,7 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         x_true, s_true, ey_true = x, s, ey
         if cfg.delay_comp and pending:
             # Delay compensation: the commands in `pending` will act before this solve's command does,
-            # so solve from the state predicted (nominal model, felt friction) after they have acted.
+            # so solve from the state predicted (plant equations with the NMPC's parameters, felt friction) after they have acted.
             # Friction is held at its current value over the prediction (time is not advanced).
             for u_q in pending:
                 x = model_plant.step(x, u_q, cfg.dt, lambda X, Y, dt_off: mu_felt)
@@ -152,7 +154,9 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         nodes = s + c.ds * np.arange(c.N + 1)
         mids = nodes[:-1] + c.ds / 2
         kap = track.kappa(mids)
-        mu_stage = belief.stage_mu(mids, s, t, fric, mu_felt)
+        # beliefs use the measured position: what the car has seen depends on where it is, not on the
+        # predicted state (otherwise delay compensation would move the visibility limit forward by v*delay)
+        mu_stage = belief.stage_mu(mids, s_true, t, fric, mu_felt)
         wl, wr = track.width_left(nodes), track.width_right(nodes)
 
         use_lmpc = lmpc and len(lap_times) >= c.seed_laps
@@ -165,12 +169,12 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         vmax2 = np.full(c.N + 1, (2 * c.v_max) ** 2)  # inactive (avoid duplicating the v bound)
         if term == "profile" or (term == "lmpc" and getattr(c, "lmpc_profile_cap", False)):
             look = nodes[-1] + np.arange(0.0, cfg.lookahead, cfg.lookahead_ds)
-            mu_b = belief.brake_mu(look, s, t, fric, mu_felt) * c.mu_scale
+            mu_b = belief.brake_mu(look, s_true, t, fric, mu_felt) * c.mu_scale
             vN = terminal_speed(track.kappa(look), mu_b, cfg.lookahead_ds, c.v_max)
             vmax2[-1] = vN ** 2
         elif term == "stop":
-            F = s + belief.d_vis
-            mu_b = float(np.min(belief.brake_mu(nodes, s, t, fric, mu_felt))) * c.mu_scale
+            F = s_true + belief.d_vis
+            mu_b = float(np.min(belief.brake_mu(nodes, s_true, t, fric, mu_felt))) * c.mu_scale
             vmax2 = np.minimum(vmax2, 2 * mu_b * c.g * np.maximum(F - nodes, 0.0))
             vN = float(np.sqrt(vmax2[-1]))
         else:

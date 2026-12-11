@@ -49,7 +49,7 @@ To change a file you don't own, tell its owner first (or ask them to make the ch
 
 Only the frozen runs for the report go in `docs/figures/`, committed once by the person running them. Write down the exact command used to produce each figure.
 
-## 5. Controller freeze on Dec 4
+## 5. Controller freeze on Dec 8
 
 After the freeze, nothing that changes simulation results is merged without the whole team agreeing. Every fix so far has shifted the numbers. The report needs one consistent set.
 
