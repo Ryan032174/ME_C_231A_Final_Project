@@ -115,7 +115,7 @@ For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ �
 |---|---|---|
 | `none` | — | Baseline with no feasibility guarantee. |
 | `stop` | v_k² ≤ 2 μ_b g (F − s_k) at every stage, with F = s_car + visibility | The proposal's stop-within-sight constraint. It caps speed at about √(2 μ_b g · d_vis). As implemented it is relaxed beyond the visibility limit; see "Exact formulation and guarantees". |
-| `profile` | v_N ≤ v_safe(s_N) | v_safe comes from a backward pass over the next 40 m of known geometry, with braking friction μ_b set by the information level. Under assumptions A1–A5 below (nominal model, friction used on the stages and in the window never above the truth and never revised down) it keeps the NMPC nominally recursively feasible without stopping at the horizon end. |
+| `profile` | v_N ≤ v_safe(s_N) | v_safe comes from a backward pass over the next 40 m of known geometry, with braking friction μ_b set by the information level. Under A1–A5 below it keeps the NMPC nominally recursively feasible; staying on the road additionally needs S (belief ≤ truth). |
 | `lmpc` | terminal state in the convex hull of stored states near s_N from previous laps, terminal cost Q = recorded time to cover the next 30 m | Rosolia & Borrelli; `run_lmpc.py`. The first laps are driven with `profile` to fill the safe set. |
 
 **Visibility as a preview range.** Within it, every level knows the true μ, as if a road-surface sensor (for example a camera classifying wet and dry asphalt) measured it, and fog shortens that range. Beyond it, each level uses its belief. At 0 m a level knows only the friction under its tires and uses its belief over the whole 15 m horizon. The perfect estimate inside the range is an idealization; a noisy sensor is a possible robustness check.
@@ -229,7 +229,7 @@ The terminal set is a speed cap, $\mathcal X_f = \{x : v_{x,N} \le v_{\text{safe
 | oracle | yes on flying laps: the rain is static after lap 1, so the broadcast equals the truth at every visibility | yes on flying laps (on lap 1 a broadcast lowers μ as the rain spreads) | full information on the measured laps |
 | map | no: dry map in the rain | yes (static) | feasible but unsafe: terminal slack stays near zero on converged solves while the car crashes |
 | onboard | window: yes for visibility < 15 m (constant floor 0.4, below every friction in our scenarios; rain gives 0.5). Stages: no, unseen stages use the felt friction (1.0 on dry road even with rain ahead) | window: yes. Stages: no, they drop when the car enters rain | safe braking, optimistic stages; a 20 m horizon (more stages under the felt friction) made onboard leave the synthetic track |
-| prob | window: yes below about 13 m visibility (the mixture quantile reaches the 0.4 floor about 1.5 m past sight). Stages: the Gaussian quantile is above the rain value only about 3 m past sight and at the 0.4 floor beyond about 3.7 m, so most of the horizon plans with 0.4 in the tire model on dry road | yes | optimistic band near the frontier, tire-model error beyond it |
+| prob | window: yes below about 13 m visibility (the mixture quantile reaches the 0.4 floor about 1.5 m past sight). Stages: the Gaussian quantile is above the rain value only about 3 m past sight and at the 0.4 floor beyond about 3.6 m, so most of the horizon plans with 0.4 in the tire model on dry road | yes | optimistic band near the frontier, tire-model error beyond it |
 
 **What is not claimed.**
 
@@ -369,7 +369,7 @@ Flying lap times [s]. The god's-eye OCP gives 10.56 s. Figures and CSV are in `d
 
 `--model dyn` runs at 95% of the believed friction with no slip past the tire peak. Dry, it reached 9.30 s against a 9.21 s benchmark (before the steering-penalty change in 9f523c9).
 
-**Provisional numbers.** All results below were rerun overnight on Nov 26–27 on one machine after the steering-rate penalty change (9f523c9). The controller was not frozen yet (it was frozen on Dec 8), so every table was regenerated after the controller freeze (proposed Dec 8). Flying lap times [s] with the rain on. The god's-eye OCP gives 9.48 s. "(n×)" counts steps with the car's edge outside the track. DNF means the car left the track or stalled for 1 s. The figure `docs/figures/sweep_dyn_braking_rain_rain_lap_time.png` predates this rerun.
+**Provisional numbers.** All results below were rerun overnight on Nov 26–27 on one machine after the steering-rate penalty change (9f523c9). The controller was not frozen yet (it was frozen on Dec 8), so every table was regenerated after the controller freeze. Flying lap times [s] with the rain on. The god's-eye OCP gives 9.48 s. "(n×)" counts steps with the car's edge outside the track. DNF means the car left the track or stalled for 1 s. The figure `docs/figures/sweep_dyn_braking_rain_rain_lap_time.png` predates this rerun.
 
 | terminal | level | 3 m | 8 m | full |
 |---|---|---|---|---|
@@ -412,6 +412,15 @@ Provisional rerun, Nov 27, after the steering-penalty fix (9f523c9); rain arrive
 
 - Laps 1–2 are identical because LMPC's first laps are driven by the NMPC.
 - On the learned dry laps LMPC is about 0.2 s faster than the NMPC and within 0.1 s of the benchmark. In the rain it is slightly faster on average (9.57 vs 9.67 s), with no exits.
+
+**Onboard, 3 m visibility** (same frozen rerun, `run_lmpc.py --level onboard --vis 3 --laps 8 --rain-lap 5 --with-nmpc`):
+
+| Lap | 1 | 2 | 3 | 4 | 5 (rain) | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| LMPC | 9.76 | 9.44 | 9.44 | 9.32 | 9.76 | 9.78 | 9.80 | 9.77 |
+| NMPC (speed profile) | 9.76 | 9.44 | 9.50 | 9.52 | 10.02 | 9.68 | 9.60 | 9.72 |
+
+- In the rain (laps 5–8) onboard LMPC is no better than the NMPC (9.76–9.80 vs 9.60–10.02 s): rain breaks the same-every-lap assumption its safe set relies on. These replace the provisional onboard row above.
 
 ## Real tracks (f1tenth_racetracks), provisional rerun Nov 27
 

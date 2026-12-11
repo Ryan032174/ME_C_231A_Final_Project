@@ -207,7 +207,7 @@ they differ by at most 0.33~s, about the oracle's 0.34~s spread over rain placem
 track. Onboard is not uniformly conservative: beyond sight its stages use the felt friction (1.0 on dry
 road), so it plans like a dry map on dry road and is cautious only in its terminal braking, which is
 why it can match the oracle. The map does not finish four of six
-tracks, with or without the speed-profile set: it violates A2 where it matters, braking later than the
+tracks, with or without the speed-profile set: it violates S in the rain, braking later than the
 oracle into the rain and leaving the track there (Fig.~\ref{fig:speed}). Prob finishes five of six with the speed-profile
 set (two with exit steps), 0.2--3.2~s behind. At 0~m (tires only; grid runs, Table~\ref{tab:mc-all} for repeated placements) onboard still finishes all six tracks
 (exit steps on Oschersleben and Montreal), the map only IMS, whose rain zone is small, and prob two.
@@ -247,7 +247,7 @@ sets the predicted cornering stiffness. A dry/wet mixture prior (wet probability
 5\% quantile at about 0.49 on dry asphalt past the frontier; in the stages the car left the track in
 both trials at 0~m and was 0.8~s slower at 3~m (2 trials each), so the mixture is used only for $\mu_b$,
 where the floor makes it inactive in our runs. The mixture mean in the stages did not help either
-(Table~\ref{tab:stress}). Prob's own Gaussian stage quantile reaches the floor about 3.7~m past sight, so
+(Table~\ref{tab:stress}). Prob's own Gaussian stage quantile reaches the floor about 3.6~m past sight, so
 at 3~m most of its horizon plans with 0.4 in the tire model on dry road, which likely adds to its exits.
 
 \textbf{4. Parameter errors are tolerated; a kinematic model and an uncompensated delay are not} (full table in the repository README).
@@ -268,12 +268,12 @@ at $c_\mu=0.90$, onboard with a 20~m horizon, both synthetic). A 10 or 20~m hori
 46 steps); $c_\mu=1$ makes oracle and onboard 0.15--0.76~s faster without exits.
 
 \textbf{6. Breaking the assumptions} (Table~\ref{tab:stress}). Rain at 0.35, below the
-$0.95\times0.4=0.38$ onboard assumes (A2 violated), still lets oracle and onboard finish both tracks,
+$0.95\times0.4=0.38$ onboard assumes (S violated), still lets oracle and onboard finish both tracks,
 with exits on Oschersleben; at 0.30 onboard does not finish Oschersleben. A surface sensor overstating
 in-sight friction by 15\% makes onboard leave the synthetic track (29 exit steps on Oschersleben) while
 the oracle barely changes, because onboard plans beyond sight with the felt friction; planning there at
 its floor removes the exits, at a nominal cost of 0.6~s (synthetic) and 1.6~s (Oschersleben) per lap
-(0.3 and 0.7~s above the unbiased lap under the bias). On converged solves only rain at 0.30, the
+(0.3 and 0.7~s slower than without the bias). On converged solves only rain at 0.30, the
 $+30\%$ bias and the 150~ms delay used the terminal slack. These runs exposed
 a flaw (every level clipped friction at 0.4, hiding rain below it); now only prob's belief and
 onboard's braking friction are clipped, and no other result changes.
@@ -297,7 +297,7 @@ On these tracks the worth of terrain information is mostly safety, not lap time:
 (oracle) and a conservative one (tire feel with a braking floor) finish within 5.3\% and 3\% of the
 god's-eye lap at 3~m, while an optimistic dry map crashes with or without the speed-profile set. The speed-profile terminal slack stayed
 below $10^{-6}$ on converged solves, crashed map runs included, so the nominal guarantee does not certify
-safety on its own; only stress runs that broke an assumption (rain below the floor, 30\%
+safety on its own; only stress runs that broke an assumption (rain at 0.30, 30\%
 sensor bias, 150~ms delay) used it. Conservatism
 belongs in the braking friction of the terminal set, where safety needs it, not in the
 tire model; used beyond sight, onboard's floor also protects against a biased surface sensor, at a
