@@ -58,7 +58,7 @@ for t in "" "Oschersleben"; do
     name="${t:-synthetic}"
     # shellcheck disable=SC2046
     step "$OUT/mismatch/mismatch_$name.csv" "E3 mismatch $name" \
-        "$PY" scripts/run_mismatch.py --jobs "$JOBS" --out "$OUT/mismatch" $(track_arg "$t")
+        "$PY" scripts/run_mismatch.py --cases nominal tire_soft tire_stiff mass delay kin_model --jobs "$JOBS" --out "$OUT/mismatch" $(track_arg "$t")
 done
 
 # LMPC vs NMPC (synthetic, rain from lap 5): oracle at full visibility, onboard at 3 m

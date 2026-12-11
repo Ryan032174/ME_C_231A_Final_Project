@@ -137,14 +137,12 @@ def fig_gap(d, vis, path, mc_dirs=()):
             if x["finished"].iloc[0]:
                 exits = x["n_track_exit"].iloc[0] > 0  # finished with exit steps: lighter bar and a star
                 ax.bar(xpos, x["gap"].iloc[0], w * 0.9, color=COLORS[lv], hatch=HATCH[lv], edgecolor="white",
-                       linewidth=0, alpha=0.4 if exits else 1.0, label=lv if i == 0 else None)
+                       linewidth=0, alpha=0.4 if exits else 1.0)
                 if exits:
                     ax.text(xpos, max(x["gap"].iloc[0], 0) + 0.03, "*", ha="center", va="bottom", fontsize=8, color=INK)
                 tops.append(x["gap"].iloc[0] + (0.15 if exits else 0))
             else:
                 ax.plot(xpos, 0, marker="x", color=INK, markersize=5, markeredgewidth=1.4, linestyle="none")
-                if i == 0:
-                    ax.bar(np.nan, np.nan, color=COLORS[lv], hatch=HATCH[lv], edgecolor="white", label=lv)
             laps = mc_laps(mc_dirs, tr, vis).get(lv, np.array([]))
             if laps.size:
                 lo, hi = laps.min() - bench, laps.max() - bench
@@ -153,6 +151,8 @@ def fig_gap(d, vis, path, mc_dirs=()):
                     ax.plot([xpos - w * 0.3, xpos + w * 0.3], [lo, lo], color=INK, linewidth=0.9)
                 tops.append(hi)
                 lows.append(lo)
+    for lv in LEVELS:  # legend handles in the normal (no-exit) style
+        ax.bar(np.nan, np.nan, color=COLORS[lv], hatch=HATCH[lv], edgecolor="white", linewidth=0, label=lv)
     ax.set_xticks(range(len(tracks)), [SHORT.get(t, t) for t in tracks], fontsize=8, rotation=25)
     ax.tick_params(axis="y", labelsize=8)
     ax.set_ylabel("lap − god's-eye [s]", color=INK, fontsize=8)
@@ -501,6 +501,17 @@ def main():
     report_files = [os.path.join(figs, "gap_vis3.png"), os.path.join(figs, "speed_oschersleben_vis3.png"),
                     os.path.join(tables, "terminals_vis3.tex"),
                     os.path.join(a.robustness, "tables", "mc_all_tracks.tex"), os.path.join(a.robustness, "tables", "stress.tex")]
+    if a.strict:  # every input the report's figures and tables are built from must be present
+        need = [os.path.join(a.results, f"sweep_{t}dyn_braking_rain_rain{v}.csv")
+                for t in ("", "IMS_", "Montreal_", "Oschersleben_", "Spielberg_", "Zandvoort_") for v in ("", "_vis0")]
+        need += [os.path.join(a.results, d, "summary.csv") for d in ("mc_vis3", "mc_vis0", "mc_Oschersleben_vis3", "mc_Oschersleben_vis0")]
+        need += [os.path.join(a.robustness, f"mc_{t}_vis{v}", "summary.csv") for t in ("IMS", "Montreal", "Spielberg", "Zandvoort") for v in (3, 0)]
+        need += [os.path.join(a.robustness, f"stress_{t}.csv") for t in ("synthetic", "Oschersleben")]
+        need += [os.path.join(a.robustness, "delay", f"mismatch_{t}.csv") for t in ("synthetic", "Oschersleben")]
+        need += [os.path.join(a.results, "runs", f"run_Oschersleben_dyn_{lv}_profile_vis3m_rain.npz") for lv in ("oracle", "map", "onboard")]
+        absent = [f for f in need if not os.path.exists(f)]
+        if absent:
+            sys.exit("missing inputs (--strict): " + ", ".join(absent))
     for f in report_files:  # so that a stale copy can never pass as this run's output
         if os.path.exists(f):
             os.remove(f)

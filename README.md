@@ -12,7 +12,7 @@ Every closed-loop lap is measured against a god's-eye minimum-time OCP.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                                   # 42 tests, ~40 s
+python -m pytest -q                                   # 43 tests, ~40 s
 python scripts/run_demo.py --level map --terminal profile --vis 3 --rain      # dynamic model, braking-rain scenario
 python scripts/run_demo.py --model kin --scenario baseline --rain             # the original kinematic setup
 python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4                     # 36 runs -> results/sweep_*.png/.csv
@@ -377,7 +377,7 @@ Flying lap times [s]. The god's-eye OCP gives 10.56 s. Figures and CSV are in `d
 
 `--model dyn` runs at 95% of the believed friction with no slip past the tire peak. Dry, it reached 9.30 s against a 9.21 s benchmark (before the steering-penalty change in 9f523c9).
 
-**Pre-freeze numbers (synthetic track).** All results in this table were rerun overnight on Nov 26–27 on one machine after the steering-rate penalty change (9f523c9). The controller was not frozen yet (it was frozen on Dec 8), so every table was regenerated after the controller freeze. Flying lap times [s] with the rain on. The god's-eye OCP gives 9.48 s. "(n×)" counts steps with the car's edge outside the track. DNF means the car left the track or stalled for 1 s. The figure `docs/figures/sweep_dyn_braking_rain_rain_lap_time.png` predates this rerun.
+**Pre-freeze numbers (synthetic track).** All results in this table were rerun overnight on Nov 26–27 on one machine after the steering-rate penalty change (9f523c9). The controller was not frozen yet (it was frozen on Dec 8), the frozen values are in Final results above; this table was not regenerated. Flying lap times [s] with the rain on. The god's-eye OCP gives 9.48 s. "(n×)" counts steps with the car's edge outside the track. DNF means the car left the track or stalled for 1 s. The figure `docs/figures/sweep_dyn_braking_rain_rain_lap_time.png` predates this rerun.
 
 | terminal | level | 3 m | 8 m | full |
 |---|---|---|---|---|
@@ -419,7 +419,7 @@ Provisional rerun, Nov 27, after the steering-penalty fix (9f523c9); rain arrive
 | NMPC (speed profile) | 9.87 | 9.52 | 9.57 | 9.48 | 9.66 | 9.60 | 9.59 | 9.83 |
 
 - Laps 1–2 are identical because LMPC's first laps are driven by the NMPC.
-- On the learned dry laps LMPC is about 0.2 s faster than the NMPC and within 0.1 s of the benchmark. In the rain it is slightly faster on average (9.57 vs 9.67 s), with no exits.
+- On the learned dry laps LMPC is about 0.2 s faster than the NMPC and within about 0.1 s of the benchmark. In the rain it is slightly faster on average (9.57 vs 9.67 s), with no exits.
 
 **Onboard, 3 m visibility** (same frozen rerun, `run_lmpc.py --level onboard --vis 3 --laps 8 --rain-lap 5 --with-nmpc`):
 

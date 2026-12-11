@@ -28,16 +28,16 @@ ME C231A, Fall 2026}
 \begin{abstract}
 A racing controller has to decide how fast to enter road it cannot yet see. We study this for a
 1:10-scale car driven by a spatial nonlinear MPC whose friction belief beyond a visibility (preview)
-range comes from one of four information levels: an oracle, a dry map, onboard tire feel with a
-conservative braking floor, and a Gaussian quantile estimate. A speed-profile terminal set gives a
+range comes from one of four information levels: an oracle, a static map without the rain, onboard tire
+feel with a conservative braking floor (onboard), and a Gaussian quantile estimate (prob). A speed-profile terminal set gives a
 conditional nominal recursive-feasibility argument (exact model, unchanged beliefs, one braking step
 assumed followable); a safety argument would also need the belief not to exceed the true friction. We
-compare each level with an offline god's-eye lap on six tracks with rain over the main braking zone. The information level, not the speed-profile set, decides safety: the dry map leaves most
-tracks at short visibility with or without it, while the oracle and tire feel with a 0.4 braking floor
-finish every track in the grid runs at 3~m visibility, within 5.3\% and 2.9\% of the god's-eye lap. Over
-60 randomised rain placements each (0 and 3~m) tire feel crossed the track edge in 10 and the oracle in
-none; at 3~m their paired lap times differ by at most 0.24~s except on one track. With a mixture prior
-in the stages, a low friction estimate acted as a model error rather than a safety margin.
+compare each level with an offline god's-eye lap on six tracks with rain over the main braking zone. The information level, not the speed-profile set, decides safety: the map leaves most tracks at
+short visibility with or without it, while the oracle and onboard finish every track with the nominal
+rain at 3~m visibility, within 5.3\% and 2.9\% of the god's-eye lap. Over 30 randomised rain placements,
+each run at 0 and 3~m, onboard crossed the track edge in 10 of its 60 runs and the oracle in none; at
+3~m their paired lap times differ by at most 0.24~s except on one track. With a mixture prior in the
+stages, a low friction estimate acted as a model error rather than a safety margin (2 trials).
 Video: \todo{YouTube link}. Code: \url{https://github.com/Ryan032174/ME_C_231A_Final_Project}.
 \end{abstract}
 
@@ -56,8 +56,8 @@ range is the constraint of~\cite{tas2018,kelly1994}. To our knowledge no study c
 controller and plant, how the \emph{source} of friction information beyond a visibility limit trades
 lap time against safety, and which assumptions of a nominal recursive-feasibility argument each source meets.
 
-\textbf{Contributions.} (i) A spatial NMPC with three terminal options and LMPC under four
-information levels; (ii) a nominal recursive-feasibility argument and
+\textbf{Contributions.} (i) A spatial NMPC with three terminal options under four information levels,
+and LMPC (oracle, onboard); (ii) a nominal recursive-feasibility argument and
 the assumptions each level meets; (iii) six tracks with Monte Carlo rain, mismatch, sensitivity and
 stress tests.
 
@@ -101,7 +101,7 @@ Pacejka lateral tire with peak $\mu F_z$, and a per-axle friction circle
 $\lVert[F_x,\,F_y]\rVert_2\le\mu F_z$ (L2 norm). F1TENTH Gym~\cite{okelly2020} itself was not used because its friction only scales
 cornering stiffness and never saturates. Simplifications: static axle loads, force split by static
 load, acceleration command applied as force, first-order steering lag, no drag. Straight-line braking
-(9.51 and 4.905~m/s$^2$ at $\mu=1$ and 0.5) and a trimmed 8~m corner match analytical values to
+(9.51~m/s$^2$, the actuator limit, at $\mu=1$; 4.905~m/s$^2$ at $\mu=0.5$) and a trimmed 8~m corner match analytical values to
 $10^{-3}$.
 
 \textbf{Friction and visibility.} Friction $\mu(s,t)$ is 1.0 on dry asphalt with static wet (0.55)
@@ -117,12 +117,13 @@ guarantee.
 
 \begin{table}[t]\centering\small
 \caption{Friction belief beyond the visibility range. $\sigma(\ell)=\min(\sqrt{0.02^2+(0.1\ell)^2},0.4)$ with
-$\ell=s-s_{\rm car}-d$ the distance past the range; $\hat\mu_{\rm map}$ is the static dry map.}\label{tab:levels}
+$\ell=s-s_{\rm car}-d$ the distance past the range; $\hat\mu_{\rm map}$ is the static map (wet and dirt
+patches, no rain).}\label{tab:levels}
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{lll}\toprule
 Level & Stage friction $\mu_k$ & Braking $\mu_b$\\\midrule
 oracle & true $\mu$, broadcast every 1~s & same\\
-map & static dry map & same\\
+map & static map, no rain & same\\
 onboard & $\mu$ felt at the tires & floor 0.4\\
 prob & $\max(\hat\mu_{\rm map}-1.645\sigma,0.4)$ & 5\% quantile of\\
  & & dry/wet mixture,\\
@@ -157,7 +158,7 @@ $\tilde\mu_i=c_\mu\mu_b(s_N+ih)$):
 \sqrt{\bar v_{i+1}^2+2h\sqrt{(\tilde\mu_{i+1}g)^2-(\bar v_{i+1}^2\kappa_{i+1})^2}}\Big).
 \end{multline*} Capping at $v_{\max}$ keeps $v_{\rm safe}$ within the speed bound. The pass uses
 centreline curvature, the full $c_\mu\mu_b g$ and the circle at $\bar v_{i+1}$; the last two are small
-(about 1\%) against the stage limit $\sqrt{0.98}\,c_\mu\mu_k g$, the rest is in A5.
+(about 1\%) against the stage limit $\sqrt{0.98}\,c_\mu\mu_k g$; the rest is covered by A5 below.
 
 \textbf{Recursive feasibility (nominal).} $\mathcal X_f$ caps speed only; $e_y,e_\psi,v_y,r,\delta$
 are free. \emph{Claim (nominal, informal).} Assume (A1) the plant equals the prediction model, including
@@ -165,18 +166,20 @@ its friction $c_\mu\mu_k$; (A2) the braking friction does not exceed the stage f
 appended; (A3) the stage friction on the overlapping horizon is unchanged between steps (it also sets the
 tire curve) and no braking friction in the window decreases; (A4) the geometry is known; (A5) from the
 predicted terminal state the model can follow one step of the braking profile within all stage
-constraints (not true on all of $\mathcal X_f$; assumed, not enforced). Then zero-slack feasibility at
-one step implies it at the next. \emph{Sketch:} shift the plan by $v\,dt\le0.5$~m (exact only when
-$v\,dt=\Delta s$; otherwise the re-gridded candidate is approximate) and append a step of the braking profile; the new window reaches further, so
-its cap is no lower~\cite{mayne2000,bbm2017} (up to the 1\% approximations above).
+constraints (not true on all of $\mathcal X_f$; assumed, not enforced). Then, if each solve advances
+exactly $\Delta s$, zero-slack feasibility at one step implies it at the next. \emph{Sketch:} shift the
+plan by one node (for $v\,dt<\Delta s$ the re-gridded candidate is only approximate) and append a step of
+the braking profile~\cite{mayne2000,bbm2017}; the new window reaches further, so its cap is no lower (up
+to the 1\% approximations above).
 \emph{Feasibility is not safety:} A1 replaces the truth by $c_\mu\mu_k$. A safety argument would also
 need (S) $c_\mu\hat\mu\le\mu$ and robustness to the tire-curve error a low belief causes; A1 fails anyway
 (full-$\mu$ plant tires, steering servo).
 On flying laps the oracle's belief equals the truth (A2, A3, S hold). The map violates S and, as rain
-enters sight, A3; its near-zero terminal slack (Result~1) is empirical. For $d<15$~m onboard's window is at the floor 0.4 (A2 holds beyond sight), but its unseen
+enters sight, A3; its near-zero terminal slack (Result~1) is empirical. For $d<15$~m onboard's window is at the floor 0.4 (A2 holds beyond sight while the felt
+$\mu\ge0.4$), but its unseen
 stages use the felt friction (1.0 on dry road even with rain ahead), which fails S and A3. Prob's stage
 and braking beliefs both reach the 0.4 floor by about 3.6~m past sight (A2 holds at the tail for
-$d<13$~m); its stage belief changes as road comes into sight (A3 fails).
+$d<13$~m); its stage belief rises as road nears sight and ignores rain there (A3 and S fail).
 
 \textbf{LMPC.} The terminal state lies in the convex hull of 12 stored states from 4 previous laps (an
 arc-length-indexed variant of the local safe set of~\cite{rosolia2020}), with the recorded time to cover the next 30~m as terminal cost.
@@ -188,8 +191,8 @@ and hard constraints and the exact rain. It is a reference, not a bound: the pla
 $c_\mu\mu$), closed-loop constraints are soft and IPOPT finds a local optimum.
 
 \section{Results}
-All results come from the frozen code on one laptop (about 680 closed-loop runs; the 12 delay-compensated
-ones were redone on Dec 11 after a fix). A grid run uses the nominal rain placement; a flying lap is the second lap of a standing-start run; an exit
+All results come from the frozen code on one laptop (about 680 closed-loop runs; the delay-compensated ones
+redone on Dec 11). A grid run uses the nominal rain placement; a flying lap is the second lap of a standing-start run; an exit
 step is a control step with the car's edge past the track edge; DNF means the car's centre stayed
 0.3~m off the track, or the car stalled, for 1~s.
 
@@ -202,9 +205,9 @@ tracks, with or without the speed-profile set: it violates S in the rain, brakin
 oracle into the rain and leaving the track there (Fig.~\ref{fig:speed}). Prob finishes five of six with the speed-profile
 set (two with exit steps), 0.2--3.2~s behind. At 0~m (tires only; grid runs, Table~\ref{tab:mc-all} for repeated placements) onboard still finishes all six tracks
 (exit steps on Oschersleben and Montreal), the map only IMS, whose rain zone is small, and prob two.
-Without any terminal set oracle, onboard and prob finish every track at 3~m (prob also Oschersleben;
-oracle 0.40~s faster to 0.19~s slower), so in the grid runs the set adds no measured safety; its value
-is the nominal argument, which no run meets exactly (A1). Its slack stayed below $10^{-6}$ on every
+Without a terminal set, oracle, onboard and prob all finish every track at 3~m; prob then also finishes
+Oschersleben, which it fails with the set, and the oracle is 0.4~s faster to 0.19~s slower. So in the
+grid runs the set adds no measured safety; its value is the nominal argument, which no run meets (A1). Its slack stayed below $10^{-6}$ on every
 converged solve of the speed-profile grid runs, crashed map runs included, so it shows consistency with
 the belief, not safety (71 failed solves, in 8 runs, replayed the previous plan).
 Stop within sight does rescue the map (every track at 3~m), but at 1.5--1.7 times the god's-eye lap
@@ -216,7 +219,7 @@ Stop within sight does rescue the map (every track at 3~m), but at 1.5--1.7 time
 grid run (lighter with *: finished with exit steps; the oracle's synthetic 9.98~s is slower than all its
 placements); whiskers: range over the rain placements that finished
 (of 5 per level, Table~\ref{tab:mc-all}), against the same nominal reference, so a moved rain zone can
-fall below zero; $\times$: grid run did not finish.}
+fall below zero, a tick marks a single finisher; $\times$: grid run did not finish.}
 \label{fig:gap}\end{figure}
 
 \maybeinput{tables/terminals_vis3.tex}{table terminals\_vis3.tex}
@@ -231,18 +234,16 @@ start moved within $\pm5\%$ of a lap and its strength in $[0.45,0.55]$, 5 placem
 3~m (Table~\ref{tab:mc-all}, Fig.~\ref{fig:gap}). The oracle's flying lap varies by 0.34~s on the synthetic track, 0.8~s on
 Oschersleben and up to 1.2~s elsewhere; paired with the same placement, oracle and onboard differ at
 3~m by at most 0.24~s except on Oschersleben ($-0.6$ to $+1.7$~s), at 0~m by up to 0.64~s (2.0~s on
-Oschersleben). The oracle finishes all 60
-placements without an exit; onboard 58 (exits in 10, 8 of them on Oschersleben, so its clean 3~m grid
+Oschersleben). The oracle finishes all 60 runs (30 placements, two visibilities) without an exit; onboard 58 (exits in 10, 8 of them on Oschersleben, so its clean 3~m grid
 result there is partly due to the rain position); prob 43; the map 21 (10 on IMS).
 \maybeinput{tables/mc_all_tracks.tex}{table mc\_all\_tracks.tex}
 
 \textbf{3. With the mixture prior in the stages, a low friction estimate acted as a model error (2
 trials per visibility).} The stage friction also sets the predicted cornering stiffness. A dry/wet
 mixture prior (wet probability 0.2, so its 5\% quantile falls in the wet mode) used in the stages made
-the car leave the track in both trials at 0~m and was 0.8~s slower at 3~m (one of four $c_\mu=0.90$
-runs also crashed, Result~5, though $c_\mu$ scales $\mu_b$ too); so the mixture is used only for
-$\mu_b$, where the floor binds. Prob's Gaussian stage quantile reaches the floor about 3.6~m past sight, so most of its horizon plans
-with 0.4 in the tire model on dry road.
+the car leave the track in both trials at 0~m and was 0.8~s slower than the default prob at 3~m; the
+mixture mean in the stages also gave exits or a DNF (Table~\ref{tab:stress}). So the mixture is used
+only for $\mu_b$, where the floor binds.
 
 \textbf{4. Parameter errors are tolerated; a kinematic model and an uncompensated delay are not} (full table in the repository README).
 $\pm15\%$ tire stiffness or $+10\%$ mass change the lap by at most 0.45~s, with exits in one case. A kinematic NMPC, even at 75\% of the believed
@@ -262,8 +263,7 @@ synthetic: oracle at $c_\mu=0.90$, onboard with a 20~m horizon). A 10 or 20~m ho
 46 steps); $c_\mu=1$ makes oracle and onboard 0.15--0.76~s faster without exits.
 
 \textbf{6. Breaking the assumptions} (Table~\ref{tab:stress}). Rain at 0.35, below the
-$0.95\times0.4=0.38$ onboard assumes (S violated; the window's floor 0.4 exceeds the felt 0.35 used at
-the tail, so A2 fails too), still lets oracle and onboard finish both tracks,
+$0.95\times0.4=0.38$ onboard assumes (S violated, and A2: the window's 0.4 exceeds the felt 0.35), still lets oracle and onboard finish both tracks,
 with exits on Oschersleben; at 0.30 onboard does not finish Oschersleben. A surface sensor overstating
 in-sight friction by 15\% makes onboard leave the synthetic track (29 exit steps on Oschersleben) while
 the oracle finishes both (2 exit steps on Oschersleben), because onboard plans beyond sight with the felt
@@ -271,30 +271,28 @@ friction; planning there at its floor removes the exits, at 0.6~s (synthetic) an
 per lap without the bias (with it, 0.3 and 0.7~s slower than unbiased onboard).
 \maybeinput{tables/stress.tex}{table stress.tex}
 
-\textbf{7. LMPC learns a faster dry lap; rain shrinks the gain.} One run per level, rain from lap 5.
+\textbf{7. LMPC learns a faster dry lap; rain shrinks the gain.} One run each for oracle and onboard, rain from lap 5.
 Oracle, full visibility: LMPC reaches 9.35 and 9.32~s dry (laps 3--4; benchmark 9.24~s), 0.15--0.22~s faster than
-the NMPC on the same laps, and 9.52--9.62~s in rain (benchmark 9.48~s), 0.10~s faster on average. With
+the NMPC on the same laps, and 9.52--9.62~s in rain (benchmark 9.48~s), 0.10~s faster on average, within the NMPC's 0.24~s lap-to-lap spread. With
 onboard at 3~m its rain laps (9.76--9.80~s) are no better than the NMPC's (9.60--10.02~s): rain breaks the
-identical-iteration assumption. Its safe-set slack exceeds $10^{-3}$ on 88\% of LMPC steps, so the safe
+identical-iteration assumption. Its safe-set slack exceeds $10^{-3}$ on 88\% of LMPC steps (both runs), so the safe
 set acts as a soft target.
 
 \section{Limitations}
-The plant is checked only against its own equations (no load transfer or drag); in-sight friction is
-perfect in the main runs; the guarantee is nominal and A5 assumed; the horizon was tuned; solves are not
-real-time; delays are whole periods and predicted with the plant's own equations; 5 placements per
-track; on a second machine lap times differed by up to 0.27~s (outcomes reproduced except prob on
-Oschersleben).
+Plant checked only against its own equations (no load transfer or drag); perfect in-sight friction;
+nominal claim with A5 assumed; tuned horizon; solves not real-time; whole-period delays predicted with
+the plant's equations; 5 placements per track; up to 0.27~s lap differences on a second machine
+(outcomes reproduced except prob on Oschersleben).
 
 \section{Conclusion}
 On these tracks the worth of terrain information is mostly safety, not lap time: an accurate source
-(oracle) and one with conservative braking only (tire feel with a braking floor) finish the grid runs
-within 5.3\% and 2.9\% of the god's-eye lap at 3~m, though tire feel crossed the track edge in 10 of 60
-rain placements and the oracle in none, while an optimistic dry map crashes with or without the
-speed-profile set. Zero terminal slack on converged solves, crashed map runs included, shows
+(oracle) and one with conservative braking only (onboard) finish the grid runs within 5.3\% and 2.9\% of
+the god's-eye lap at 3~m, though onboard crossed the track edge in 10 of 60 randomised runs and the
+oracle in none, while the optimistic map crashes on most tracks with or without the speed-profile set. Zero terminal slack on converged solves, crashed map runs included, shows
 consistency with the belief, not safety. With an unbiased sensor, conservatism in the braking friction
-alone sufficed; with a biased one, onboard's floor used beyond sight removed the exits at 0.6--1.6~s per
-lap. With an accurate predictor, delay compensation kept both cars finishing up to 150~ms (onboard with
-exit steps at 150~ms).
+alone finished every grid run and 58 of 60 randomised runs; with a biased one, onboard's floor used
+beyond sight removed the exits, at 0.3--0.7~s per lap under the bias (0.6--1.6~s when unbiased). With an
+accurate predictor, delay compensation kept both cars finishing up to 150~ms.
 
 \paragraph{Team contributions.} \todo{one line per team member}
 

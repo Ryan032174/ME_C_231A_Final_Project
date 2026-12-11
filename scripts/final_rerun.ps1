@@ -53,7 +53,7 @@ foreach ($v in @(3, 0)) {
 # E3: plant-model mismatch (synthetic and Oschersleben)
 foreach ($t in @("", "Oschersleben")) {
     $name = if ($t) { $t } else { "synthetic" }
-    Step "$out\mismatch\mismatch_$name.csv" { python scripts/run_mismatch.py --jobs $Jobs --out "$out\mismatch" @(TrackArg $t) } "E3 mismatch $name"
+    Step "$out\mismatch\mismatch_$name.csv" { python scripts/run_mismatch.py --cases nominal tire_soft tire_stiff mass delay kin_model --jobs $Jobs --out "$out\mismatch" @(TrackArg $t) } "E3 mismatch $name"
 }
 
 # LMPC vs NMPC (synthetic, rain from lap 5): oracle at full visibility, onboard at 3 m

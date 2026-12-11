@@ -1,6 +1,6 @@
 # Report
 
-`report.tex` is the 5-page report (two-column article). Every number in it comes from the frozen final rerun (`scripts/final_rerun.ps1` and `scripts/robustness_rerun.ps1`, Dec 8–9 2026, one laptop). The two red `[TODO]` marks are the YouTube link (in the abstract, as the course asks) and the Contributions line.
+`report.tex` is the 5-page report (two-column article). Every number in it comes from the frozen final rerun (`scripts/final_rerun.ps1` and `scripts/robustness_rerun.ps1`, Dec 8–9 2026, one laptop), except the 12 delay-compensated runs, redone on Dec 11 after the fix described in the main README, and the second-machine spread (0.27 s), quoted from a separate check (main README, reproducibility section). The two red `[TODO]` marks are the YouTube link (in the abstract, as the course asks) and the Team contributions line.
 
 `figures/` and `tables/` hold the final versions used in the report, so it builds as is:
 

@@ -47,7 +47,8 @@ def main():
     legacy = tag.replace(vis_tag, "", 1) if vis_tag else tag  # runs saved before the visibility was in the name
     for t in {tag, legacy}:
         if os.path.exists(os.path.join(a.out, f"{t}.npz")) and not a.force:
-            sys.exit(f"{os.path.join(a.out, t + '.npz')} exists; pass --force to overwrite it or --out to write elsewhere")
+            note = "" if t == tag else " (a run saved before the visibility was in the file name, or a full-visibility run)"
+            sys.exit(f"{os.path.join(a.out, t + '.npz')} exists{note}; use --out to write elsewhere, or --force to run anyway")
 
     track = synthetic_track()
     fric: FrictionField = default_field(track.L, rain=False)
