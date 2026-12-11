@@ -4,3 +4,9 @@ __pycache__/
 results/
 *.egg-info/
 .venv/
+report/*.aux
+report/*.log
+report/*.out
+report/*.fls
+report/*.fdb_latexmk
+report/*.pdf

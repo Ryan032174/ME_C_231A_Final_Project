@@ -1,0 +1,24 @@
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\caption{Model mismatch at 3 m visibility with rain, speed-profile set: flying lap [s], exit steps in brackets. Tire and mass rows change the plant and the NMPC keeps its nominal model; the delay row adds an uncompensated one-period actuation delay; the kinematic rows replace the NMPC's model (using 75\% of the believed friction).}
+\label{tab:mismatch}
+\begin{tabular}{llll}
+\toprule
+Change & Level & synthetic & Oschersleben \\
+\midrule
+none & oracle & 9.98 & 29.35 \\
+ & onboard & 9.65 & 29.66 \\
+tire B $-15\%$ & oracle & 9.75 & 29.23 \\
+ & onboard & 9.66 & 29.21 \\
+tire B $+15\%$ & oracle & 9.84 & 29.35 \\
+ & onboard & 10.08 & 30.04 \\
+$m$ $+10\%$ & oracle & 9.62 & 29.36 \\
+ & onboard & 9.66 & 29.44 (4) \\
+50 ms delay & oracle & DNF & DNF \\
+ & onboard & DNF & DNF \\
+kinematic NMPC & oracle & 12.02 (19) & DNF \\
+ & onboard & 12.01 (11) & DNF \\
+\bottomrule
+\end{tabular}
+\end{table}
