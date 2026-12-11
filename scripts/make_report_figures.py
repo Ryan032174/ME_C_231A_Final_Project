@@ -297,14 +297,15 @@ def terminal_table(d, vis, path):
             s = sel[(sel["track"] == tr) & (sel["terminal"] == term)]
             if s.empty:
                 continue
-            r = {"Track": tr, "Terminal": term}
+            r = {"Track": f"{tr} ({float(s['bench_lap_time'].iloc[0]):.2f})" if term == "profile" else "", "Terminal": term}
             for lv in LEVELS:
                 x = s[s["level"] == lv]
                 r[lv] = cell(x.iloc[0]) if len(x) else "--"
             rows.append(r)
     tex_table(pd.DataFrame(rows), path,
               f"Flying lap [s] (exit steps in brackets; DNF: did not finish) with the speed-profile set and with no "
-              f"terminal set, {vis_txt(vis).replace(' m', '~m')} visibility. Stop within sight is in the text.",
+              f"terminal set, {vis_txt(vis).replace(' m', '~m')} visibility; god's-eye lap in brackets after the track. "
+              f"Stop within sight is in the text.",
               f"tab:terminals-{vis_txt(vis).replace(' m', '')}", wide=False)
 
 
@@ -484,7 +485,7 @@ def robustness_tables(rob, final="results/final"):
         tex_table(pd.DataFrame(rows), os.path.join(tables, "stress.tex"),
                   "Stress tests at 3~m visibility with rain and the speed-profile set (Syn.: synthetic, Osch.: "
                   "Oschersleben): flying lap [s], exit steps in brackets. Rain below 0.4 is below the braking floor; the "
-                  "sensor rows overstate the friction measured within sight; delays are whole 50~ms control periods; compensated-delay rows from the second machine (Dec 11).",
+                  "sensor rows overstate the friction measured within sight; delays are whole 50~ms control periods; compensated-delay rows from the second machine (Dec 11), whose undelayed laps are Syn. 9.71/9.64 and Osch. 29.56/29.80~s (oracle/onboard).",
                   "tab:stress", wide=True)
     print(tables)
 
