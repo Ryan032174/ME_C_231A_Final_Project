@@ -12,7 +12,7 @@ Every closed-loop lap is measured against a god's-eye minimum-time OCP.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                                   # 15 tests, ~10 s
+python -m pytest -q                                   # 42 tests, ~40 s
 python scripts/run_demo.py --level map --terminal profile --vis 3 --rain      # dynamic model, braking-rain scenario
 python scripts/run_demo.py --model kin --scenario baseline --rain             # the original kinematic setup
 python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4                     # 36 runs -> results/sweep_*.png/.csv
@@ -25,7 +25,7 @@ python scripts/feasibility_check.py                                           # 
 
 Working on the repo as a team: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Defaults: `--model dyn` and `--scenario braking_rain`. A two-lap run takes about 30–60 s, and solves average 25–80 ms depending on the machine.
+Defaults: `--model dyn` and `--scenario braking_rain`. A two-lap run takes about 30–60 s; on the report laptop solves averaged 87–109 ms with 8 runs in parallel and 223–237 ms one at a time. Run every script from the repository root (`python scripts/...`); the `.ps1` rerun scripts are plain lists of these Python commands, so on Linux or macOS run the same commands directly. Results depend slightly on the machine and library versions: the synthetic oracle lap at 3 m was 9.98 s on the report laptop and 9.71 s on a Linux machine (see the reproducibility section); outcomes (finish, DNF, exits) reproduced, lap times within 0.27 s.
 
 ## Layout
 
@@ -152,9 +152,9 @@ Each trial gives `map`, `gaussian` (old prior) and `prob` identical rain, with a
 
 ## Exact formulation and guarantees
 
-What the controller solves, what each terminal set guarantees, and under which assumptions. File and line references are to `main`.
+What the controller solves, what each terminal set guarantees, and under which assumptions. File and line references are to `ryan/final` as merged for the report.
 
-### The optimization problem (dynamic NMPC, `racing_mpc/nmpc_dyn.py`, lines 104–165)
+### The optimization problem (dynamic NMPC, `racing_mpc/nmpc_dyn.py`, lines 107–172)
 
 Variables: states $x_k = [e_{y}, e_{\psi}, v_x, v_y, r, \delta]_k$ for $k = 0..N$, inputs $u_k = [a, \dot\delta]_k$ for $k = 0..N-1$, slacks $S_{w,k}, S_{v,k}, S_{\alpha,k} \ge 0$. $N = 30$, $\Delta s = 0.5$ m, $c_\mu = 0.95$, and $\mu_k$ is the friction the belief gives for node $k$.
 
@@ -177,7 +177,7 @@ subject to, for every node:
 
 Weights: $r_a = 10^{-4}$, $r_{\dot\delta} = 0.01$. Solved with IPOPT (max 200 iterations, tol $10^{-4}$), warm-started from the shifted previous solution; a failed solve is retried once from a cold start, and if that also fails the previous plan is replayed. The slacks exist so that a solve never fails because a soft constraint can't be met; the run log records the largest slack of each kind at every step (`slack_term`, `slack_track`, `slack_fric`), which is how violations are counted.
 
-### Terminal sets: exact definitions (`racing_mpc/sim.py`, lines 151–160)
+### Terminal sets: exact definitions (`racing_mpc/sim.py`, lines 165–176)
 
 Only the terminal row $\bar v_k^2$ changes between options; nodes without a cap get $(2v_{\max})^2$, which is never active.
 
@@ -195,7 +195,7 @@ In words: the highest speed at $s_N$ from which the car can still brake to a sto
 
 **`stop` (stop within sight).** Every node is capped: $\bar v_k^2 = 2\,(c_\mu \min_j \mu_b(s_j))\,g\,\max(F - s_k, 0)$ with $F = s_{\text{car}} + d_{\text{vis}}$. **Limitation as implemented:** nodes past the visibility limit get $\bar v_k = 0$, but the spatial model needs $v_x \ge v_{\min} = 1$ m/s, so whenever $d_{\text{vis}} < 15$ m those nodes always use their slack. In practice this option is a heavy speed penalty beyond sight, not a hard set. A faithful version would need a horizon truncated at the visibility limit or a time-domain model.
 
-**`lmpc`** (`nmpc_dyn.py`, lines 153–163). $x_N = Z\lambda + S_{ss}$, $\lambda \ge 0$, $\sum\lambda = 1$: the terminal state is a convex combination of 12 stored states (4 previous laps × arc-length offsets −0.5, 0, +0.5 m around $s_N$), with terminal cost $Q^\top\lambda$, where $Q$ is the recorded time each stored lap took to cover the next 30 m. The safe-set slack is penalised with $w_{ss}\lVert\text{diag}(3,3,1,0.3,0.3,1)\,S_{ss}\rVert^2$, $w_{ss} = 100$. The first 2 laps are driven with `profile` to fill the set.
+**`lmpc`** (`nmpc_dyn.py`, lines 154–165). $x_N = Z\lambda + S_{ss}$, $\lambda \ge 0$, $\sum\lambda = 1$: the terminal state is a convex combination of 12 stored states (4 previous laps × arc-length offsets −0.5, 0, +0.5 m around $s_N$), with terminal cost $Q^\top\lambda$, where $Q$ is the recorded time each stored lap took to cover the next 30 m. The safe-set slack is penalised with $w_{ss}\lVert\text{diag}(3,3,1,0.3,0.3,1)\,S_{ss}\rVert_2^2$ (squared L2 norm), $w_{ss} = 100$. The first 2 laps are driven with `profile` to fill the set.
 
 ### Braking friction $\mu_b$ (`racing_mpc/info.py`, `brake_mu`)
 
