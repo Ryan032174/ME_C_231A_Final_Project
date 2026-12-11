@@ -17,7 +17,7 @@ track_arg() { if [ -n "$1" ]; then echo "--track ../f1tenth_racetracks/$1/${1}_c
 prefix() { if [ -n "$1" ]; then echo "${1}_"; fi; }
 step() {  # step <output that marks it done> <label> <command...>
     local done="$1" label="$2"; shift 2
-    if [ -e "$done" ]; then echo "skip  $label ($done exists)"; return; fi
+    if compgen -G "$done" >/dev/null; then echo "skip  $label ($done exists)"; return; fi   # $done may be a glob
     echo "run   $label"
     "$@"
 }
@@ -64,7 +64,7 @@ done
 # LMPC vs NMPC (synthetic, rain from lap 5): oracle at full visibility, onboard at 3 m
 step "$OUT/lmpc_oracle/lmpc_oracle_laps8_rain5__nmpc.npz" "LMPC oracle" \
     "$PY" scripts/run_lmpc.py --laps 8 --rain-lap 5 --level oracle --with-nmpc --out "$OUT/lmpc_oracle"
-step "$OUT/lmpc_onboard_vis3/lmpc_onboard_vis3m_laps8_rain5__nmpc.npz" "LMPC onboard 3 m" \
+step "$OUT/lmpc_onboard_vis3/lmpc_onboard*_laps8_rain5__nmpc.npz" "LMPC onboard 3 m" \
     "$PY" scripts/run_lmpc.py --laps 8 --rain-lap 5 --level onboard --vis 3 --with-nmpc --out "$OUT/lmpc_onboard_vis3"
 
 # Plant validation
@@ -78,9 +78,9 @@ for f in "$OUT"/lmpc_*/lmpc_*.npz; do
     [ -e "$dest" ] || cp "$f" "$dest"
 done
 
-# Feasibility statistics (skipped once feasibility.csv exists) and report figures (always regenerated)
-step "$OUT/feasibility.csv" "feasibility check" \
-    "$PY" scripts/feasibility_check.py --results "$OUT/runs" --csv "$OUT/feasibility.csv"
+# Feasibility statistics and report figures (always regenerated: cheap)
+echo "run   feasibility check"
+"$PY" scripts/feasibility_check.py --results "$OUT/runs" --csv "$OUT/feasibility.csv"
 echo "run   report figures"
 "$PY" scripts/make_report_figures.py --results "$OUT"
 echo "run   replay export"

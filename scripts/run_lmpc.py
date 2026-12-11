@@ -44,8 +44,10 @@ def main():
     vis_tag = "" if a.vis > 1e6 else f"_vis{a.vis:g}m"  # full visibility keeps the original name
     tag = (f"lmpc_{a.level}{vis_tag}_laps{a.laps}{f'_rain{a.rain_lap}' if a.rain_lap else ''}"
            f"{'_cap' if a.cap else ''}{'_filter' if a.filter else ''}")
-    if os.path.exists(os.path.join(a.out, f"{tag}.npz")) and not a.force:
-        sys.exit(f"{os.path.join(a.out, tag + '.npz')} exists; pass --force to overwrite it or --out to write elsewhere")
+    legacy = tag.replace(vis_tag, "", 1) if vis_tag else tag  # runs saved before the visibility was in the name
+    for t in {tag, legacy}:
+        if os.path.exists(os.path.join(a.out, f"{t}.npz")) and not a.force:
+            sys.exit(f"{os.path.join(a.out, t + '.npz')} exists; pass --force to overwrite it or --out to write elsewhere")
 
     track = synthetic_track()
     fric: FrictionField = default_field(track.L, rain=False)

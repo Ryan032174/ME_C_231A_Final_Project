@@ -497,9 +497,13 @@ def main():
                     help="also copy the files the report includes into DIR/figures and DIR/tables (e.g. report)")
     ap.add_argument("--strict", action="store_true", help="fail if any file the report includes was not written by this run")
     a = ap.parse_args()
-    import time
-    t_start = time.time()
     figs, tables = os.path.join(a.results, "figures"), os.path.join(a.results, "tables")
+    report_files = [os.path.join(figs, "gap_vis3.png"), os.path.join(figs, "speed_oschersleben_vis3.png"),
+                    os.path.join(tables, "terminals_vis3.tex"),
+                    os.path.join(a.robustness, "tables", "mc_all_tracks.tex"), os.path.join(a.robustness, "tables", "stress.tex")]
+    for f in report_files:  # so that a stale copy can never pass as this run's output
+        if os.path.exists(f):
+            os.remove(f)
     os.makedirs(figs, exist_ok=True)
     os.makedirs(tables, exist_ok=True)
     d = load_sweeps(a.results)
@@ -522,11 +526,7 @@ def main():
     feasibility_summary(a.results, os.path.join(tables, "feasibility_summary.tex"))
     fig_speed(a.results, os.path.join(figs, "speed_oschersleben_vis3.png"))
     robustness_tables(a.robustness, a.results)
-    report_files = [os.path.join(figs, "gap_vis3.png"), os.path.join(figs, "speed_oschersleben_vis3.png"),
-                    os.path.join(tables, "terminals_vis3.tex"),
-                    os.path.join(a.robustness, "tables", "mc_all_tracks.tex"), os.path.join(a.robustness, "tables", "stress.tex")]
-    # a file counts only if this run wrote it (an old copy in the input folders does not)
-    missing = [f for f in report_files if not os.path.exists(f) or os.path.getmtime(f) < t_start - 1]
+    missing = [f for f in report_files if not os.path.exists(f)]
     if missing:
         print("missing report inputs: " + ", ".join(missing))
         if a.strict:

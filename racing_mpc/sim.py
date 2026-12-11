@@ -36,6 +36,12 @@ def wrap_angle(a):
     return (a + np.pi) % (2 * np.pi) - np.pi
 
 
+
+def car_position(s_pred: float, s_meas: float, L: float) -> float:
+    """The measured arc length expressed on the same lap as the predicted one (both in [0, L)), so that
+    s_pred - result is the short way round. Without delay compensation s_pred == s_meas."""
+    return s_pred - ((s_pred - s_meas + L / 2) % L - L / 2)
+
 def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfig | None = None,
         vp: VehicleParams | None = None, on_lap=None, plant_vp: VehicleParams | None = None):
     """on_lap(k, t) is called when lap k (1-based count of completed laps) ends, with t the end of the
@@ -50,6 +56,8 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
     dyn = isinstance(c, DynNMPCConfig)
     if cfg.delay_comp and not dyn:
         raise ValueError("delay_comp is implemented for the dynamic NMPC only")
+    if cfg.delay_comp and c.terminal == "lmpc":
+        raise ValueError("delay_comp is not implemented for LMPC (its safe set uses the measured arc length)")
     lmpc = dyn and c.terminal == "lmpc"
     if lmpc:
         from dataclasses import replace
@@ -148,6 +156,8 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
             # Delay compensation: the commands in `pending` will act before this solve's command does,
             # so solve from the state predicted (plant equations with the NMPC's parameters, felt friction) after they have acted.
             # Friction is held at its current value over the prediction (time is not advanced).
+            # (During the first input_delay steps the plant applies a hold command that is not in `pending`;
+            # this affects only the start-up.)
             for u_q in pending:
                 x = model_plant.step(x, u_q, cfg.dt, lambda X, Y, dt_off: mu_felt)
             s, ey = track.to_frenet(x[0], x[1], s)
@@ -155,8 +165,10 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         mids = nodes[:-1] + c.ds / 2
         kap = track.kappa(mids)
         # beliefs use the measured position: what the car has seen depends on where it is, not on the
-        # predicted state (otherwise delay compensation would move the visibility limit forward by v*delay)
-        mu_stage = belief.stage_mu(mids, s_true, t, fric, mu_felt)
+        # predicted state (otherwise delay compensation would move the visibility limit forward by v*delay).
+        # It is unwrapped onto the same lap as the nodes, which start at the (wrapped) predicted s.
+        s_car = car_position(s, s_true, track.L)
+        mu_stage = belief.stage_mu(mids, s_car, t, fric, mu_felt)
         wl, wr = track.width_left(nodes), track.width_right(nodes)
 
         use_lmpc = lmpc and len(lap_times) >= c.seed_laps
@@ -169,12 +181,12 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         vmax2 = np.full(c.N + 1, (2 * c.v_max) ** 2)  # inactive (avoid duplicating the v bound)
         if term == "profile" or (term == "lmpc" and getattr(c, "lmpc_profile_cap", False)):
             look = nodes[-1] + np.arange(0.0, cfg.lookahead, cfg.lookahead_ds)
-            mu_b = belief.brake_mu(look, s_true, t, fric, mu_felt) * c.mu_scale
+            mu_b = belief.brake_mu(look, s_car, t, fric, mu_felt) * c.mu_scale
             vN = terminal_speed(track.kappa(look), mu_b, cfg.lookahead_ds, c.v_max)
             vmax2[-1] = vN ** 2
         elif term == "stop":
-            F = s_true + belief.d_vis
-            mu_b = float(np.min(belief.brake_mu(nodes, s_true, t, fric, mu_felt))) * c.mu_scale
+            F = s_car + belief.d_vis
+            mu_b = float(np.min(belief.brake_mu(nodes, s_car, t, fric, mu_felt))) * c.mu_scale
             vmax2 = np.minimum(vmax2, 2 * mu_b * c.g * np.maximum(F - nodes, 0.0))
             vN = float(np.sqrt(vmax2[-1]))
         else:

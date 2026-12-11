@@ -39,3 +39,22 @@ def _run_comp():
     field = default_field(track.L, rain=True, scenario="braking_rain", track=track)
     sim = SimConfig(nmpc=DynNMPCConfig(terminal="profile"), v0=3.0, t_max=0.5, input_delay=2, delay_comp=True)
     return run(track, field, FrictionBelief("oracle", d_vis=3.0), sim)["log"]
+
+
+def test_delay_comp_belief_position_across_start_line():
+    """With delay compensation the nodes start at the predicted (wrapped) s while the beliefs use the
+    measured position; across the start line the two must stay on the same lap, otherwise every node
+    looks 'seen' (true friction over the whole horizon)."""
+    import numpy as np
+    from racing_mpc.info import FrictionBelief
+    from racing_mpc.sim import car_position
+    L = 100.0
+    s_pred, s_meas = 0.2, L - 0.3   # prediction has crossed the line, measurement has not
+    s_car = car_position(s_pred, s_meas, L)
+    assert abs(s_car - (-0.3)) < 1e-12
+    assert car_position(42.0, 42.0, L) == 42.0   # no delay: unchanged
+    b = FrictionBelief("onboard", d_vis=3.0)
+    nodes = s_pred + 0.5 * np.arange(31)
+    beyond = b._beyond(nodes, s_car)
+    assert np.all(beyond[nodes > s_car + 3.0 + 1e-9] > 0)   # nodes past the visibility limit stay unseen
+    assert np.all(b._beyond(nodes, s_meas) == 0)             # the bug this guards against
