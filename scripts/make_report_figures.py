@@ -98,37 +98,63 @@ def lap_table(d, terminal, vis, path, caption, label):
     tex_table(pd.DataFrame(rows), path, caption, label)
 
 
-def fig_gap(d, vis, path):
+HATCH = dict(oracle="", map="////", onboard="....", prob="xxxx")
+SHORT = dict(synthetic="Synthetic", Oschersleben="Oschers.", IMS="IMS", Montreal="Montreal",
+             Spielberg="Spielberg", Zandvoort="Zandvoort")
+
+
+def mc_laps(dirs, track, vis):
+    """Flying laps of the finished paired rain placements for one track and visibility, per level."""
+    tag = f"vis{vis:g}" if track == "synthetic" else f"{track}_vis{vis:g}"
+    for root in dirs:
+        p = os.path.join(root, f"mc_{tag}", "trials.csv")
+        if os.path.exists(p):
+            t = pd.read_csv(p)
+            t = t[t["finished"].astype(bool)]
+            return {lv: t.loc[t["level"] == lv, "flying_lap_s"].to_numpy() for lv in LEVELS}
+    return {}
+
+
+def fig_gap(d, vis, path, mc_dirs=()):
+    """Bars: grid run; whiskers: range of the finished paired rain placements (if available),
+    both relative to the nominal god's-eye lap; x: did not finish. Hatches make it readable without colour."""
     import matplotlib.pyplot as plt
     sel = d[(d["terminal"] == "profile") & np.isclose(d["d_vis"], vis)]
     tracks = [t for t in TRACK_ORDER if t in set(sel["track"])]
     if not tracks:
         return
-    fig, ax = plt.subplots(figsize=(7.0, 2.8), layout="constrained")
+    fig, ax = plt.subplots(figsize=(3.5, 2.5), layout="constrained")
     w = 0.8 / len(LEVELS)
-    top = max(np.nanmax(sel["gap"]), 0.1) if np.isfinite(sel["gap"]).any() else 1.0
+    tops = []
     for j, lv in enumerate(LEVELS):
         for i, tr in enumerate(tracks):
             x = sel[(sel["track"] == tr) & (sel["level"] == lv)]
             xpos = i - 0.4 + w * (j + 0.5)
             if x.empty:
                 continue
+            bench = float(x["bench_lap_time"].iloc[0])
             if x["finished"].iloc[0]:
-                ax.bar(xpos, x["gap"].iloc[0], w * 0.9, color=COLORS[lv], label=lv if i == 0 else None)
-            else:  # crash: no bar, a labelled marker at the top
-                ax.text(xpos, top * 1.05, "DNF", rotation=90, ha="center", va="bottom", fontsize=7, color=INK2)
+                ax.bar(xpos, x["gap"].iloc[0], w * 0.9, color=COLORS[lv], hatch=HATCH[lv], edgecolor="white",
+                       linewidth=0, label=lv if i == 0 else None)
+                tops.append(x["gap"].iloc[0])
+            else:
+                ax.plot(xpos, 0, marker="x", color=INK, markersize=5, markeredgewidth=1.4, linestyle="none")
                 if i == 0:
-                    ax.bar(np.nan, np.nan, color=COLORS[lv], label=lv)
-    ax.set_xticks(range(len(tracks)), tracks)
-    ax.set_ylabel("flying lap − god's-eye [s]", color=INK)
-    low = np.nanmin(sel["gap"]) if np.isfinite(sel["gap"]).any() else 0.0
-    ax.set_ylim(min(0.0, low) * 1.1, top * 1.25)
+                    ax.bar(np.nan, np.nan, color=COLORS[lv], hatch=HATCH[lv], edgecolor="white", label=lv)
+            laps = mc_laps(mc_dirs, tr, vis).get(lv, np.array([]))
+            if laps.size:
+                lo, hi = laps.min() - bench, laps.max() - bench
+                ax.plot([xpos, xpos], [lo, hi], color=INK, linewidth=0.9)
+                tops.append(hi)
+    ax.set_xticks(range(len(tracks)), [SHORT.get(t, t) for t in tracks], fontsize=7, rotation=25)
+    ax.tick_params(axis="y", labelsize=7)
+    ax.set_ylabel("lap − god's-eye [s]", color=INK, fontsize=8)
+    top = max(tops) if tops else 1.0
+    ax.set_ylim(min(0.0, min(tops, default=0.0)) - 0.15, top * 1.1)
     ax.axhline(0, color=INK2, linewidth=0.8)
-    ax.set_title(f"Lap-time cost of each information level (speed-profile terminal set, {vis_txt(vis)} visibility)",
-                 fontsize=9, color=INK, loc="left")
     style(ax)
-    fig.legend(loc="outside lower center", ncol=4, frameon=False, fontsize=8)
-    fig.savefig(path, dpi=200)
+    fig.legend(loc="outside lower center", ncol=4, frameon=False, fontsize=7, handlelength=1.4, columnspacing=0.8)
+    fig.savefig(path, dpi=250)
     plt.close(fig)
     print(path)
 
@@ -218,14 +244,16 @@ def mismatch_table(res, tables):
     rows = []
     for case in [c for c in names if c in set(d["case"])]:
         for lv in ("oracle", "onboard"):
-            r = {"Plant change": names[case] if lv == "oracle" else "", "Level": lv}
+            r = {"Change": names[case] if lv == "oracle" else "", "Level": lv}
             for tr in tracks:
                 x = d[(d["case"] == case) & (d["track"] == tr) & (d["level"] == lv)]
                 r[tr] = x["cellv"].iloc[0] if len(x) else "--"
             rows.append(r)
     tex_table(pd.DataFrame(rows), os.path.join(tables, "mismatch.tex"),
-              "Plant-model mismatch at 3 m visibility with rain: flying lap [s], exit steps in brackets. "
-              "The NMPC keeps its nominal model.", "tab:mismatch", wide=False)
+              "Model mismatch at 3 m visibility with rain, speed-profile set: flying lap [s], exit steps in brackets. "
+              "Tire and mass rows change the plant and the NMPC keeps its nominal model; the delay row adds an "
+              "uncompensated one-period actuation delay; the kinematic rows replace the NMPC's model "
+              "(using 75\\% of the believed friction).", "tab:mismatch", wide=False)
 
 
 def lmpc_table(res, tables):
@@ -304,6 +332,9 @@ def feasibility_summary(res, path):
     print(path)
 
 
+LINES = dict(oracle="-", map="--", onboard=":", prob="-.")
+
+
 def fig_speed(res, path, track="Oschersleben", vis="3m"):
     """Speed along the flying lap for oracle, map and onboard on one track, rain zone shaded."""
     import matplotlib.pyplot as plt
@@ -311,7 +342,7 @@ def fig_speed(res, path, track="Oschersleben", vis="3m"):
     runs = {k: v for k, v in runs.items() if os.path.exists(v)}
     if not runs:
         return
-    fig, ax = plt.subplots(figsize=(7.0, 2.4), layout="constrained")
+    fig, ax = plt.subplots(figsize=(3.5, 2.3), layout="constrained")
     for lv, p in runs.items():
         z = np.load(p, allow_pickle=True)
         L = float(z["track_L"])
@@ -319,15 +350,16 @@ def fig_speed(res, path, track="Oschersleben", vis="3m"):
         lap2 = (s >= L) & (s < 2 * L)
         if not lap2.any():  # DNF before the flying lap: show where it ended
             lap2 = s >= 0
-        ax.plot(s[lap2] % L, v[lap2], color=COLORS[lv], linewidth=2, label=lv)
+        ax.plot(s[lap2] % L, v[lap2], color=COLORS[lv], linewidth=1.6, label=lv, linestyle=LINES[lv])
+        if not (s >= L).any():  # left the track on the first lap: mark where
+            ax.plot(s[-1] % L, v[-1], marker="x", color=INK, markersize=6, markeredgewidth=1.5)
         if lv == "oracle":
             wet = (mu < 0.7) & lap2
             for x in (s[wet] % L):
-                ax.axvspan(x - 0.2, x + 0.2, color="#bcd7f5", alpha=0.25, linewidth=0)
-    ax.set_xlabel("arc length on the lap [m]", color=INK)
-    ax.set_ylabel("speed [m/s]", color=INK)
-    ax.set_title(f"{track}, {vis.replace('m', ' m')} visibility, speed-profile terminal set (blue: friction below 0.7)",
-                 fontsize=9, color=INK, loc="left")
+                ax.axvspan(x - 0.2, x + 0.2, color="#9cc3ee", alpha=0.45, linewidth=0)
+    ax.set_xlabel("arc length on the lap [m]", color=INK, fontsize=8)
+    ax.set_ylabel("speed [m/s]", color=INK, fontsize=8)
+    ax.tick_params(labelsize=7)
     style(ax)
     fig.legend(loc="outside lower center", ncol=3, frameon=False, fontsize=8)
     fig.savefig(path, dpi=200)
@@ -335,7 +367,7 @@ def fig_speed(res, path, track="Oschersleben", vis="3m"):
     print(path)
 
 
-def robustness_tables(rob):
+def robustness_tables(rob, final="results/final"):
     """Tables from scripts/robustness_rerun.ps1 (results/robustness), written to <rob>/tables."""
     if not os.path.isdir(rob):
         return
@@ -347,7 +379,7 @@ def robustness_tables(rob):
 
     # R1 + final: paired rain placements, every track
     rows = []
-    for p in sorted(glob.glob(os.path.join(rob, "mc_*", "summary.csv")) + glob.glob(os.path.join(rob, "..", "final", "mc_*", "summary.csv"))):
+    for p in sorted(glob.glob(os.path.join(rob, "mc_*", "summary.csv")) + glob.glob(os.path.join(final, "mc_*", "summary.csv"))):
         tag = os.path.basename(os.path.dirname(p))[3:]
         if tag.startswith("mixture_stage"):
             continue
@@ -455,7 +487,7 @@ def main():
     if d is not None:
         d.to_csv(os.path.join(tables, "all_runs.csv"), index=False)
         for vis in (3.0, 0.0):
-            fig_gap(d, vis, os.path.join(figs, f"gap_vis{vis:g}.png"))
+            fig_gap(d, vis, os.path.join(figs, f"gap_vis{vis:g}.png"), (a.results, a.robustness))
         fig_vis(d, os.path.join(figs, "gap_vs_visibility.png"))
         terminal_table(d, 3.0, os.path.join(tables, "terminals_vis3.tex"))
         timing_table(d, os.path.join(tables, "timing.tex"))
@@ -470,7 +502,7 @@ def main():
     lmpc_table(a.results, tables)
     feasibility_summary(a.results, os.path.join(tables, "feasibility_summary.tex"))
     fig_speed(a.results, os.path.join(figs, "speed_oschersleben_vis3.png"))
-    robustness_tables(a.robustness)
+    robustness_tables(a.robustness, a.results)
 
 
 if __name__ == "__main__":
