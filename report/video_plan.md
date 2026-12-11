@@ -1,19 +1,33 @@
-# 5-minute video: script and shot list
+# 5-minute video: timeline
 
-Record the screen with OBS (or Windows Game Bar, Win+Alt+R) and a voice-over. Every shot uses tools already in the repo. Times are targets; the total is 5:00.
+Footage comes from two places:
+- **Slides:** the 9-slide video deck. Its speaker notes are the voice-over.
+- **Replays:** the 3D replay viewer, either `viewer/replay.html` after `python scripts/export_replay.py --all --runs results/final/runs`, or the three hosted pages that Ryan shares (controllers compared, terminal sets compared, visibility compared).
 
-| Time | Shot | What to show | Voice-over (say it in your own words) |
-|---|---|---|---|
-| 0:00–0:25 | Title + 3D replay, Oschersleben, oracle at 3 m | `viewer/replay.html`, scene "beliefs, Oschersleben, 3 m" | A racing car has to decide how fast to enter road it can't see yet. In rain and fog, how much is knowing the friction ahead worth? |
-| 0:25–1:05 | Driver view with fog | `python scripts/driver_view.py results/final/runs/run_Oschersleben_dyn_map_profile_vis3m_rain.npz --compare results/final/runs/run_Oschersleben_dyn_onboard_profile_vis3m_rain.npz --out results/map_vs_onboard.mp4` | Visibility is the range of a road-surface sensor. Beyond it, each controller has a different belief: oracle, dry map, tire feel with a floor, and a Gaussian estimate. |
-| 1:05–2:00 | Slides: the NMPC and the speed-profile terminal set | Equations from report Sec. 3; one picture of the 15 m horizon and the 40 m braking window | Spatial NMPC that minimises time over a 15 m horizon. Terminal set: only end the horizon at a speed from which a braking plan exists. Recursively feasible if braking friction never overestimates the truth. |
-| 2:00–2:50 | 3D replay, map vs oracle vs onboard, same track and rain | Scene "beliefs", 3 m, a track where the map crashes | The dry map leaves the track at the rain, with or without the terminal set. Tire feel with a 0.4 floor finishes, a little slower. |
-| 2:50–3:25 | Figure: lap-time gap per track (`results/final/figures/gap_vis3.png`) | Point at the DNFs and the onboard bars | Across six tracks: information decides safety, and conservatism costs a few tenths. |
-| 3:25–3:55 | Zero visibility | Replay scene "visibility", 0 m vs 3 m | With only the tires, onboard still finishes every track. |
-| 3:55–4:25 | Model mismatch + the mixture finding | `tables/mismatch.tex` as a slide | Tire and mass errors are fine; a 50 ms delay is not. A low friction estimate inside the tire model is a model error, not a margin. |
-| 4:25–4:45 | LMPC | Replay scene "controllers" (LMPC vs NMPC) | LMPC learns a faster dry lap; rain breaks its same-every-lap assumption. |
-| 4:45–5:00 | Conclusion | One slide | Put conservatism in the braking friction of the terminal set, not in the model. |
+To record:
+- Use OBS, or Win+Alt+R with the Xbox Game Bar.
+- Leave about 2 s spare at each end of every replay clip.
+- Times inside a scene are the viewer's simulation clock.
+- The cockpit view shows the faded, dashed plan beyond sight most clearly.
 
-Renders: `python scripts/export_replay.py --all --runs results/final/runs` after the final rerun, then open `viewer/replay.html`. MP4s from `driver_view.py` go in `results/` (needs ffmpeg).
+To make the presentation a team one, have two or three members each narrate a section, or open with a short face-cam intro.
+
+| Time | Visual | What to say (in your own words) |
+|---|---|---|
+| 0:00–0:12 | **Replay, controllers page:** Oschersleben, 3 m, speed-profile set. Helicopter camera, t = 19→25 s at ½×. Overlay: title and the five names. | A racing car has to decide how fast to enter road it can't see. |
+| 0:12–0:35 | Slide: question | Visibility is the range of a road-surface sensor that fog shortens. Rain halves the friction over the braking zone. How much is better information worth? Earlier racing MPC (Liniger's contouring control, Rosolia and Borrelli's learning MPC) assumes the friction ahead is known. |
+| 0:35–0:55 | Slide: levels | Four beliefs beyond sight: oracle, dry map, tire feel with a 0.4 braking floor, and a Gaussian quantile. The god's-eye lap is the reference, not a bound. |
+| 0:55–1:20 | Slide: controller | Spatial NMPC that minimises time over a 15 m horizon. Terminal set: end the horizon only at a speed from which the car can brake over the next 40 m. |
+| 1:20–1:40 | Slide: feasibility | Nominally feasible if the friction it uses never overestimates the truth. Onboard meets this for braking, not for its stages. Zero terminal slack shows consistency with the belief, not safety. |
+| 1:40–2:05 | **Replay, controllers page:** same scene, cockpit on the map car (press F to pick it), t = 20→25.3 s | Its dashed plan beyond 3 m stays fast into the blue rain shading. It leaves the track in the rain at about 24 s. |
+| 2:05–2:20 | Same scene, chase camera on the oracle, then onboard, t = 20→27 s | The oracle brakes earlier for the rain and gets through. Onboard trusts only its tires and brakes at its floor; it is about as fast as the oracle, within the spread when the rain moves. |
+| 2:20–2:38 | **Replay, terminal-sets page:** Oschersleben, 3 m, map. Helicopter, t = 20→26 s | With no set and with the speed-profile set, the map still leaves in the rain. Stop-within-sight crawls round at 1.5–1.7× the lap. The terminal set can't fix a wrong belief. |
+| 2:38–3:00 | Slide: result-safety, then the figure `gap_vis3.png` | At 3 m: oracle and onboard finish 6/6, within 5.3% and 3%. Prob finishes 5/6. The map finishes 2/6, synthetic with exits. |
+| 3:00–3:15 | **Replay, visibility page:** Oschersleben, onboard, speed-profile set (0 / 3 / 8 m / full). Helicopter, t = 21→28 s | All four get through the rain; at 0 m it plans on tire feel alone. In the grid runs at 0 m onboard finishes every track, with exits on two. |
+| 3:15–3:40 | Slide: result-robust | 240 runs with the rain moved: oracle 60, onboard 58, prob 43, map 21 out of 60. Most of onboard's exits are on Oschersleben, so its clean grid result there was partly luck. |
+| 3:40–4:10 | Slide: lessons | A low friction estimate inside the tire model is a model error, not a margin. An uncompensated 50 ms delay crashes the controller; with compensation it runs clean up to 150 ms. A sensor reading 15% high made onboard leave the synthetic track; planning beyond sight at its floor fixes this for 0.6–1.6 s a lap. |
+| 4:10–4:25 | **Replay, controllers page:** synthetic, LMPC vs NMPC, oracle, 8 laps. Chase, t ≈ 36→48 s (rain from about 38 s) | LMPC learns a 9.32 s dry lap. Rain breaks its same-every-lap assumption. |
+| 4:25–4:45 | Slide: conclusion | Information buys safety, not lap time; put conservatism in the terminal set's braking friction. Limits: the plant is checked only against its own equations, the horizon was tuned, and solves are not real-time. |
+| 4:45–5:00 | Credits card: five names, one-line role each, repo link | Thank you. |
 
 Upload to YouTube as unlisted and put the link in the report abstract (the `\todo` in `report.tex`).
