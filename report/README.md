@@ -16,6 +16,6 @@ To regenerate them from the results:
 python scripts/make_report_figures.py --results results/final --robustness results/robustness
 ```
 
-then copy `results/final/figures/{gap_vis3,speed_oschersleben_vis3}.png`, `results/final/tables/{feasibility_summary,terminals_vis3,mismatch}.tex` and `results/robustness/tables/{mc_all_tracks,stress}.tex` here.
+then copy `results/final/figures/{gap_vis3,speed_oschersleben_vis3}.png`, `results/final/tables/terminals_vis3.tex` and `results/robustness/tables/{mc_all_tracks,stress}.tex` here.
 
 `video_plan.md` is the 5-minute video timeline (slides and replay scenes).

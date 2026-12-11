@@ -149,14 +149,14 @@ def fig_gap(d, vis, path, mc_dirs=()):
                     ax.plot([xpos - w * 0.3, xpos + w * 0.3], [lo, lo], color=INK, linewidth=0.9)
                 tops.append(hi)
                 lows.append(lo)
-    ax.set_xticks(range(len(tracks)), [SHORT.get(t, t) for t in tracks], fontsize=7, rotation=25)
-    ax.tick_params(axis="y", labelsize=7)
+    ax.set_xticks(range(len(tracks)), [SHORT.get(t, t) for t in tracks], fontsize=8, rotation=25)
+    ax.tick_params(axis="y", labelsize=8)
     ax.set_ylabel("lap − god's-eye [s]", color=INK, fontsize=8)
     top = max(tops) if tops else 1.0
     ax.set_ylim(min(lows) - 0.12, top * 1.1)
     ax.axhline(0, color=INK2, linewidth=0.8)
     style(ax)
-    fig.legend(loc="outside lower center", ncol=4, frameon=False, fontsize=7, handlelength=1.4, columnspacing=0.8)
+    fig.legend(loc="outside lower center", ncol=4, frameon=False, fontsize=8, handlelength=1.4, columnspacing=0.8)
     fig.savefig(path, dpi=250)
     plt.close(fig)
     print(path)
@@ -289,7 +289,7 @@ def terminal_table(d, vis, path):
         return
     rows = []
     for tr in [t for t in TRACK_ORDER if t in set(sel["track"])]:
-        for term in ("profile", "none", "stop"):
+        for term in ("profile", "none"):
             s = sel[(sel["track"] == tr) & (sel["terminal"] == term)]
             if s.empty:
                 continue
@@ -299,7 +299,8 @@ def terminal_table(d, vis, path):
                 r[lv] = cell(x.iloc[0]) if len(x) else "--"
             rows.append(r)
     tex_table(pd.DataFrame(rows), path,
-              f"Flying lap [s] (exit steps in brackets) for each terminal set, {vis_txt(vis)} visibility.",
+              f"Flying lap [s] (exit steps in brackets; DNF: did not finish) with the speed-profile set and with no "
+              f"terminal set, {vis_txt(vis)} visibility. Stop within sight is in the text.",
               f"tab:terminals-{vis_txt(vis).replace(' m', '')}", wide=False)
 
 
@@ -356,10 +357,14 @@ def fig_speed(res, path, track="Oschersleben", vis="3m"):
         ax.plot(s[lap2] % L, v[lap2], color=COLORS[lv], linewidth=1.6, label=lv, linestyle=LINES[lv])
         if not (s >= L).any():  # left the track on the first lap: mark where
             ax.plot(s[-1] % L, v[-1], marker="x", color=INK, markersize=6, markeredgewidth=1.5)
-        if lv == "oracle":
-            wet = (mu < 0.7) & lap2
-            for x in (s[wet] % L):
-                ax.axvspan(x - 0.2, x + 0.2, color="#9cc3ee", alpha=0.45, linewidth=0)
+        if lv == "oracle":  # shade friction below 0.7 as merged spans along the lap
+            grid = np.linspace(0.0, L, 2000)
+            fric_s, fric_mu = s[lap2] % L, mu[lap2]
+            order = np.argsort(fric_s)
+            low = np.interp(grid, fric_s[order], fric_mu[order]) < 0.7
+            edges = np.flatnonzero(np.diff(np.r_[0, low.astype(int), 0]))
+            for a0, a1 in zip(edges[::2], edges[1::2]):
+                ax.axvspan(grid[a0], grid[min(a1, len(grid) - 1)], color="#9cc3ee", alpha=0.45, linewidth=0)
     ax.set_xlabel("arc length on the lap [m]", color=INK, fontsize=8)
     ax.set_ylabel("speed [m/s]", color=INK, fontsize=8)
     ax.tick_params(labelsize=7)
