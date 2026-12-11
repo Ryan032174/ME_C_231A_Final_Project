@@ -36,8 +36,8 @@ compare each level with an offline god's-eye lap on six tracks with rain over th
 short visibility with or without it, while the oracle and onboard finish every track with the nominal
 rain at 3~m visibility, within 5.3\% (one outlier run) and 2.9\% of the god's-eye lap. Over 30 randomised rain placements,
 each run at 0 and 3~m, onboard crossed the track edge in 10 of its 60 runs and the oracle in none of its 30 distinct
-runs. Putting a dry/wet mixture prior into prob's planned friction made it fail at 0~m on two
-placements where the default finished, consistent with a low belief distorting the tire model.
+runs. Putting a dry/wet mixture prior into prob's planned friction made it fail at 0~m on both
+placements tried, where the default finished, consistent with a low belief distorting the tire model.
 Video: \todo{YouTube link}. Code: \url{https://github.com/Ryan032174/ME_C_231A_Final_Project}.
 \end{abstract}
 
@@ -96,7 +96,7 @@ braking-friction belief $c_\mu\mu_b$ (Sec.~3).}
 
 \section{Setup}
 \textbf{Plant.} A dynamic single-track model with F1TENTH Gym mass, inertia and geometry, a simplified
-Pacejka lateral tire with peak $\mu F_z$, and a per-axle friction circle
+Pacejka lateral tire $F_y=\sqrt{(\mu F_z)^2-F_x^2}\,\sin(C\arctan B\alpha)$ ($B=10$, $C=1.25$), so a per-axle friction circle
 $\lVert[F_x,\,F_y]\rVert_2\le\mu F_z$ (L2 norm). F1TENTH Gym~\cite{okelly2020} itself was not used because its friction only scales
 cornering stiffness and never saturates. Simplifications: static axle loads, force split by static
 load, acceleration command applied as force, first-order steering lag, no drag. Straight-line braking
@@ -111,7 +111,7 @@ $dt=50$~ms. Visibility $d$ is
 the range of a road-surface sensor that fog shortens: within $d$ every level knows the true $\mu$ (prob subtracts a fixed
 $1.645\times0.02$ margin, floored at 0.4); beyond
 $d$ the levels differ (oracle, map, onboard, prob; Table~\ref{tab:levels}). At $d=0$ only the friction under the tires is known.
-Prob's 95\% quantile is per stage (no joint guarantee).
+Prob's 5\% quantile is per stage (no joint guarantee).
 
 \begin{table}[t]\centering\small
 \caption{Friction belief beyond the visibility range. $\sigma(\ell)=\min(\sqrt{0.02^2+(0.1\ell)^2},0.4)$ with
@@ -227,7 +227,7 @@ start moved within $\pm5\%$ of a lap and its strength in $[0.45,0.55]$, 5 placem
 3~m (Table~\ref{tab:mc-all}, Fig.~\ref{fig:gap}). The oracle's flying lap varies by 0.34~s on the synthetic track, 0.8~s on
 Oschersleben and up to 1.2~s elsewhere; paired with the same placement, oracle and onboard differ at
 3~m by at most 0.24~s except on Oschersleben ($-0.6$ to $+1.7$~s), at 0~m by up to 0.64~s (2.0~s on
-Oschersleben). The oracle finishes all 30 placements without an exit (its runs do not depend on $d$); onboard 58 of its 60 (exits in 10, 8 of them on Oschersleben, so its clean 3~m grid
+Oschersleben). The oracle finishes all 30 placements without an exit (its 0 and 3~m runs were identical); onboard 58 of its 60 (exits in 10, 8 of them on Oschersleben, so its clean 3~m grid
 result there depends on the rain position); prob 43; the map 21 (10 on IMS).
 \maybeinput{tables/mc_all_tracks.tex}{table mc\_all\_tracks.tex}
 
@@ -236,7 +236,7 @@ visibility).} A dry/wet mixture prior (wet probability 0.2, so its 5\% quantile 
 used in the stages made the car leave the track on two separate synthetic placements at 0~m, where the
 default prob finished both (with 2 exit steps each), and was 0.8~s slower than the default at 3~m; the mixture mean in the stages gave 7 exit steps on the synthetic track and did not
 finish Oschersleben, like the default (Table~\ref{tab:stress}). A low stage friction also lowers the
-predicted tire curve, a likely cause. So the mixture is used only for $\mu_b$.
+predicted tire curve, a possible cause (not isolated). So the mixture is used only for $\mu_b$.
 
 \textbf{4. Parameter errors are tolerated; a kinematic model and an uncompensated delay are not}.
 $\pm15\%$ tire stiffness or $+10\%$ mass change the lap by at most 0.45~s, with exits in one case. A kinematic NMPC, even at 75\% of the believed
@@ -245,7 +245,7 @@ friction, is 2.0--2.4~s slower on the synthetic track (11--19 exit steps) and do
 through the queued commands (plant equations; beliefs from the measured position) lets both finish up
 to 150~ms within 0.41~s of the second machine's undelayed laps (Table~\ref{tab:stress} caption), without exits up to 100~ms; at 150~ms
 onboard has 14 exit steps on Oschersleben (Table~\ref{tab:stress}). Mean solve times were 22--451~ms per
-run on the laptop (36--247~ms in the grid and timing runs) and 58--74~ms on the second machine, with
+run on the laptop and 58--74~ms on the second machine, with
 worst cases up to 2.6~s, so the controller is
 not real-time at 50~ms; the simulation does not charge for computation time, hence the delay tests.
 
@@ -258,12 +258,12 @@ synthetic: oracle at $c_\mu=0.90$, onboard with a 20~m horizon). A 10 or 20~m ho
 \textbf{6. Breaking the assumptions} (Table~\ref{tab:stress}). Rain at 0.35, below the
 $0.95\times0.4=0.38$ onboard assumes (S and A2 violated), still lets oracle and onboard finish both tracks,
 with exits on Oschersleben; at 0.30 both have exits and onboard does not finish Oschersleben. A sensor reading in-sight
-friction 15\% high makes onboard, which plans beyond sight with it, leave the synthetic track (29 exit
-steps on Oschersleben; oracle 2); planning there at its floor removes the exits, at 0.6/1.6~s per lap
-unbiased and 0.3/0.7~s biased (synthetic/Oschersleben).
+friction 15\% high makes onboard, whose unseen stages use the felt $\mu$, leave the synthetic track (29
+exit steps on Oschersleben; oracle 2); planning those stages at the 0.4 floor removes the exits, costing
+0.6/1.6~s (unbiased) and 0.3/0.7~s (biased) relative to the default unbiased lap (synthetic/Oschersleben).
 \maybeinput{tables/stress.tex}{table stress.tex}
 
-\textbf{7. LMPC learns a faster dry lap; rain shrinks the gain.} One run each on the synthetic track for oracle and onboard, rain from lap 5.
+\textbf{7. LMPC learns a faster dry lap; its rain gain is within noise.} One run each on the synthetic track for oracle and onboard, rain from lap 5.
 Oracle, full visibility: LMPC reaches 9.35 and 9.32~s dry (laps 3--4; dry god's-eye 9.24~s), 0.15--0.22~s faster than
 the NMPC on the same laps, and 9.52--9.62~s in rain, 0.10~s faster on average, within the NMPC's 0.24~s lap-to-lap spread. With
 onboard at 3~m its rain laps (9.76--9.80~s) are no better than the NMPC's (9.60--10.02~s), consistent with rain
@@ -275,14 +275,15 @@ nominal claim with A5 assumed; tuned horizon; solves not real-time; whole-period
 the plant's equations; 5 placements per track; up to 0.27~s lap differences on a second machine (3~m grid, two tracks; compensated-delay runs only there); the NMPC shares the plant's tire law.
 
 \section{Conclusion}
-On these tracks the worth of terrain information is mostly safety, not lap time: an accurate source
+On these tracks, once braking is conservative, the worth of terrain information is mostly safety, not
+lap time: an accurate source
 (oracle) and one with conservative braking only (onboard) finish the grid runs within 5.3\% and 2.9\% of
 the god's-eye lap at 3~m, though onboard crossed the track edge in 10 of 60 randomised runs and the
 oracle in none of its 30, while the optimistic map crashes on most tracks with or without the
-speed-profile set and prob, between them, finishes 43 of 60. With an unbiased sensor, onboard finished every grid
-run and 58 of 60 randomised runs, also without a terminal set (hence without its floor) at 3~m, so on
+speed-profile set and prob, in between, finishes 43 of 60 (up to 3.2~s slower on the grid). With an unbiased sensor, onboard finished every grid
+run (at 3~m also without a terminal set, hence without its floor) and 58 of 60 randomised runs, so on
 the grid runs the floor added no measured safety; with a biased sensor, planning onboard's unseen
-stages at the 0.4 floor removed the exits for 0.3--0.7~s per lap. With an
+stages at the 0.4 floor removed the exits. With an
 accurate predictor, delay compensation kept both cars finishing up to 150~ms.
 
 \paragraph{Team contributions.} \todo{one line per team member}

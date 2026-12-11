@@ -114,7 +114,7 @@ For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ �
 | Option | Constraint | Notes |
 |---|---|---|
 | `none` | — | Baseline with no feasibility guarantee. |
-| `stop` | v_k² ≤ 2 μ_b g (F − s_k) at every stage, with F = s_car + visibility | The proposal's stop-within-sight constraint. It caps speed at about √(2 μ_b g · d_vis). As implemented it is relaxed beyond the visibility limit; see "Exact formulation and guarantees". |
+| `stop` | v_k² ≤ 2 c_μ μ_b g (F − s_k) at every stage, with F = s_car + visibility | The proposal's stop-within-sight constraint. It caps speed at about √(2 μ_b g · d_vis). As implemented it is relaxed beyond the visibility limit; see "Exact formulation and guarantees". |
 | `profile` | v_N ≤ v_safe(s_N) | v_safe comes from a backward pass over the next 40 m of known geometry, with braking friction μ_b set by the information level. Under A1–A5 below it keeps the NMPC nominally recursively feasible; a safety argument would also need S (belief ≤ truth). |
 | `lmpc` | terminal state in the convex hull of stored states near s_N from previous laps, terminal cost Q = recorded time to cover the next 30 m | Rosolia & Borrelli; `run_lmpc.py`. The first laps are driven with `profile` to fill the safe set. |
 
@@ -274,7 +274,7 @@ All metrics except the lap times are taken over the whole run, standing start in
 | `max_abs_ey` | Largest lateral offset from the centerline [m] |
 | `max_abs_beta_deg` | Largest sideslip angle $\lvert\arctan(v_y/v_x)\rvert$ [deg] |
 | `frac_past_peak` | Fraction of steps with either slip angle beyond the tire's peak slip angle |
-| `frac_axle_sat` | Fraction of steps with either axle above 98% of its friction circle, $\lVert[F_x, F_y]\rVert_2 / (\mu F_z) > 0.98$ (full throttle alone exceeds 0.98 when μ < 0.97) |
+| `frac_axle_sat` | Fraction of steps with either axle above 98% of its friction circle, $\lVert[F_x, F_y]\rVert_2 / (\mu F_z) > 0.98$ (full throttle alone exceeds 0.98 when μ < 0.99) |
 | `max_cmd_util` | Largest $\lVert[a, a_y]\rVert_2/(\mu_{\text{true}} g)$, with $a$ the commanded longitudinal acceleration and $a_y$ the commanded lateral acceleration (kin) or the plant's lateral acceleration (dyn); values above 1 exceed the available friction |
 | `n_solver_fail` | Control steps whose solve failed. The dyn NMPC first retries a failed warm-started solve from a cold start; the kin NMPC does not retry. The step then uses the last successful plan (dyn: its input at the current position; kin: the same, with at least 0.3 μg braking), or brakes at 0.3 μg if no plan exists yet |
 | `mean_solve_ms`, `max_solve_ms` | Solve time per step [ms]; machine-dependent, and higher when several runs share a machine |
