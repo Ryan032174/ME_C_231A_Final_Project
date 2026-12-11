@@ -125,7 +125,7 @@ def fig_gap(d, vis, path, mc_dirs=()):
         return
     fig, ax = plt.subplots(figsize=(3.5, 2.5), layout="constrained")
     w = 0.8 / len(LEVELS)
-    tops = []
+    tops, lows = [], [0.0]
     for j, lv in enumerate(LEVELS):
         for i, tr in enumerate(tracks):
             x = sel[(sel["track"] == tr) & (sel["level"] == lv)]
@@ -145,12 +145,15 @@ def fig_gap(d, vis, path, mc_dirs=()):
             if laps.size:
                 lo, hi = laps.min() - bench, laps.max() - bench
                 ax.plot([xpos, xpos], [lo, hi], color=INK, linewidth=0.9)
+                if laps.size == 1:  # one finished placement: a short tick so it stays visible
+                    ax.plot([xpos - w * 0.3, xpos + w * 0.3], [lo, lo], color=INK, linewidth=0.9)
                 tops.append(hi)
+                lows.append(lo)
     ax.set_xticks(range(len(tracks)), [SHORT.get(t, t) for t in tracks], fontsize=7, rotation=25)
     ax.tick_params(axis="y", labelsize=7)
     ax.set_ylabel("lap − god's-eye [s]", color=INK, fontsize=8)
     top = max(tops) if tops else 1.0
-    ax.set_ylim(min(0.0, min(tops, default=0.0)) - 0.15, top * 1.1)
+    ax.set_ylim(min(lows) - 0.12, top * 1.1)
     ax.axhline(0, color=INK2, linewidth=0.8)
     style(ax)
     fig.legend(loc="outside lower center", ncol=4, frameon=False, fontsize=7, handlelength=1.4, columnspacing=0.8)
@@ -326,7 +329,7 @@ def feasibility_summary(res, path):
             f"{used} of {steps} solves ({100 * used / max(steps, 1):.2f}\\%).")
     if len(lm):
         u, n = int(lm["terminal_slack_steps"].sum()), int(lm["terminal_steps"].sum())
-        text += f" LMPC used its safe-set slack on {u} of {n} LMPC steps ({100 * u / max(n, 1):.0f}\\%)."
+        print(f"LMPC used its safe-set slack on {u} of {n} LMPC steps ({100 * u / max(n, 1):.0f}%) (stated in the report text)")
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text + "\n")
     print(path)

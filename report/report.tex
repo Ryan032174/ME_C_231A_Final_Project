@@ -134,10 +134,11 @@ prob & $\max(\hat\mu_{\rm map}-1.645\sigma,0.4)$ & 5\% quantile of\\
 \section{Controller}
 The NMPC is posed in arc length $s$ with $N=30$ nodes, $\Delta s=0.5$~m (a 15~m horizon at every
 visibility), states $x=[e_y,e_\psi,v_x,v_y,r,\delta]$ and inputs $u=[a,\dot\delta]$:
-\begin{equation*}
+\begin{multline*}
 \min\sum_{k=0}^{N-1}\Big[\tfrac{\Delta s}{2}\Big(\tfrac{1}{\dot s_k}+\tfrac{1}{\dot s_{k+1}}\Big)
-+r_a(\Delta a_k)^2+r_{\dot\delta}\dot\delta_k^2\Big]+\sum_S w_S\big(\lVert S\rVert_1+\lVert S\rVert_2^2\big)
-\end{equation*}
++r_a(\Delta a_k)^2+r_{\dot\delta}\dot\delta_k^2\Big]\\
++\sum_S w_S\big(\lVert S\rVert_1+\lVert S\rVert_2^2\big)
+\end{multline*}
 where $\dot s=(v_x\cos e_\psi-v_y\sin e_\psi)/(1-\kappa e_y)$ is the progress rate, $\kappa$ the track
 curvature, $\Delta a_k=a_k-a_{k-1}$, and $S\ge0$ the slacks of the soft track, slip and terminal
 constraints (L1 plus squared L2 norm), subject to the trapezoidal dynamics, the longitudinal friction share $(a_k/(c_\mu\mu_k g))^2\le0.98$
@@ -190,8 +191,8 @@ cost includes the input penalties.
 \section{Results}
 All results come from the frozen code on one laptop: 264 grid runs, 240 Monte Carlo runs, 24 mismatch
 runs, 138 delay, sensitivity, stress and timing runs, 8 mixture trials and two LMPC runs with NMPC
-companions. In short, at 3~m visibility perfect friction information buys at most 0.33~s per lap
-over tire feel with a braking floor; its worth is safety, since an optimistic belief leaves the track
+companions. In short, at 3~m visibility the oracle and tire feel with a braking floor are within 0.33~s
+per lap of each other; the worth of information is safety, since an optimistic belief leaves the track
 whatever the terminal set. A flying lap is the second lap of a standing-start run; an exit
 step is a control step with the car's edge past the track edge; DNF means the car's centre stayed
 0.3~m off the track, or the car stalled, for 1~s.
@@ -209,7 +210,7 @@ set (two with exit steps), 0.2--3.2~s behind. At 0~m (tires only; grid runs, Tab
 (exit steps on Oschersleben and Montreal), the map only IMS, whose rain zone is small, and prob two.
 Without any terminal set the oracle also finishes every track, so with an accurate belief the 15~m
 horizon is long enough here; the set's value is the guarantee under A1--A5. Its slack stayed below
-$10^{-6}$ in every grid run, including map runs that crashed, so it measures consistency with the
+$10^{-6}$ in every speed-profile grid run, including map runs that crashed, so it measures consistency with the
 belief, not safety; track slack (inside the 0.2~m margin) appeared in 93 of 96 speed-profile runs, and
 71 solves in 8 runs failed and replayed the previous plan.
 \IfFileExists{tables/feasibility_summary.tex}{\input{tables/feasibility_summary.tex}}{\todo{feasibility summary}}
@@ -313,7 +314,7 @@ per lap, and delay compensation is needed for delays up to 150~ms.
 \bibitem{gao2021} L.~Gao, C.~Beal, D.~Fescenmyer, S.~Brennan, ``Analytical longitudinal speed planning for CAVs with previewed road geometry and friction constraints,'' \emph{IEEE ITSC}, pp.~1610--1615, 2021.
 \bibitem{liniger2020} A.~Liniger, L.~Van Gool, ``Safe motion planning for autonomous driving using an adversarial road model,'' \emph{Robotics: Science and Systems XVI}, 2020.
 \bibitem{mayne2000} D.~Q.~Mayne, J.~B.~Rawlings, C.~V.~Rao, P.~O.~M.~Scokaert, ``Constrained model predictive control: Stability and optimality,'' \emph{Automatica} 36(6):789--814, 2000.
-\bibitem{hewing2020} L.~Hewing, J.~Kabzan, M.~N.~Zeilinger, ``Cautious model predictive control using Gaussian process regression,'' \emph{IEEE TCST} 28(6), 2020.
+\bibitem{hewing2020} L.~Hewing, J.~Kabzan, M.~N.~Zeilinger, ``Cautious model predictive control using Gaussian process regression,'' \emph{IEEE TCST} 28(6):2736--2743, 2020.
 \bibitem{tas2018} \"O.~\c{S}.~Ta\c{s}, C.~Stiller, ``Limited visibility and uncertainty aware motion planning for automated driving,'' \emph{IEEE Intelligent Vehicles Symp.}, pp.~1171--1178, 2018.
 \bibitem{kelly1994} A.~Kelly, ``A partial analysis of the high speed autonomous navigation problem,'' CMU-RI-TR-94-16, Carnegie Mellon University, 1994.
 \bibitem{bbm2017} F.~Borrelli, A.~Bemporad, M.~Morari, \emph{Predictive Control for Linear and Hybrid Systems}, Cambridge Univ. Press, 2017.

@@ -64,7 +64,7 @@ def one(args):
              model=model, scenario=scenario, sigma_max=sigma_max, sigma_rate=sigma_rate, finished=res["finished"],
              dnf_reason=res["dnf_reason"] or "",
              t_fly=res["lap_start_times"][-1] if len(res["lap_start_times"]) >= 2 else np.nan)
-    if save_dir:  # same file name and title as run_demo.py, so export_replay.py --all picks it up
+    if save_dir:  # same file name and title as run_demo.py; export_replay.py --all reads default-setting runs only
         vis_txt = "full" if vis > 1e6 else f"{vis:g}m"
         tag = (f"{track.name}_{model}_{level}_{terminal}_vis{vis_txt}{'_rain' if rain else ''}"
                f"{run_suffix(model, mu_scale, scenario, sigma_max, sigma_rate)}")

@@ -25,7 +25,7 @@ python scripts/feasibility_check.py                                           # 
 
 Working on the repo as a team: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Defaults: `--model dyn` and `--scenario braking_rain`. A two-lap run takes about 30–60 s; on the report laptop solves averaged 87–109 ms with 8 runs in parallel and 223–237 ms one at a time. Run every script from the repository root (`python scripts/...`); the `.ps1` rerun scripts are plain lists of these Python commands, so on Linux or macOS run the same commands directly. Results depend slightly on the machine and library versions: the synthetic oracle lap at 3 m was 9.98 s on the report laptop and 9.71 s on a Linux machine (see the reproducibility section); outcomes (finish, DNF, exits) reproduced, lap times within 0.27 s.
+Defaults: `--model dyn` and `--scenario braking_rain`. A two-lap run takes about 30–60 s; on the report laptop solves averaged 87–109 ms with 8 runs in parallel and 223–237 ms one at a time. Run every script from the repository root (`python scripts/...`); the `.ps1` rerun scripts are plain lists of these Python commands, so on Linux or macOS run the same commands directly. Results depend slightly on the machine and library versions: the synthetic oracle lap at 3 m was 9.98 s on the report laptop and 9.71 s on a Linux machine (see the reproducibility section); outcomes reproduced for oracle, map and onboard (prob on Oschersleben flipped), lap times within 0.27 s.
 
 ## Layout
 
@@ -115,8 +115,8 @@ For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ �
 |---|---|---|
 | `none` | — | Baseline with no feasibility guarantee. |
 | `stop` | v_k² ≤ 2 μ_b g (F − s_k) at every stage, with F = s_car + visibility | The proposal's stop-within-sight constraint. It caps speed at about √(2 μ_b g · d_vis). As implemented it is relaxed beyond the visibility limit; see "Exact formulation and guarantees". |
-| `profile` | v_N ≤ v_safe(s_N) | v_safe comes from a backward pass over the next 40 m of known geometry, with braking friction μ_b set by the information level. It is a control-invariant set if μ_b ≤ true μ, so it's recursively feasible under a nominal model without stopping at the horizon end. |
-| `lmpc` | terminal state in the convex hull of stored states near s_N from previous laps, terminal cost Q = recorded time to go | Rosolia & Borrelli; `run_lmpc.py`. The first laps are driven with `profile` to fill the safe set. |
+| `profile` | v_N ≤ v_safe(s_N) | v_safe comes from a backward pass over the next 40 m of known geometry, with braking friction μ_b set by the information level. Under assumptions A1–A5 below (nominal model, friction used on the stages and in the window never above the truth and never revised down) it keeps the NMPC nominally recursively feasible without stopping at the horizon end. |
+| `lmpc` | terminal state in the convex hull of stored states near s_N from previous laps, terminal cost Q = recorded time to cover the next 30 m | Rosolia & Borrelli; `run_lmpc.py`. The first laps are driven with `profile` to fill the safe set. |
 
 **Visibility as a preview range.** Within it, every level knows the true μ, as if a road-surface sensor (for example a camera classifying wet and dry asphalt) measured it, and fog shortens that range. Beyond it, each level uses its belief. At 0 m a level knows only the friction under its tires and uses its belief over the whole 15 m horizon. The perfect estimate inside the range is an idealization; a noisy sensor is a possible robustness check.
 
@@ -134,7 +134,7 @@ At an unseen point with mapped friction m, the two Gaussian means are m and 0.5m
 **Why the mixture is not in the stage friction, and what that means for `prob`.** In the dynamic NMPC the stage friction is not only a constraint: it also sets the tire curve (cornering stiffness ∝ μ). Because the wet probability (0.20) exceeds ε = 5%, the mixture's 5% quantile always falls in the wet mode, about 0.47 on dry asphalt right past the frontier. Fed to the stages (`mixture_in_stage=True`, `--mixture-in-stage`), it lowers the modelled tire stiffness rather than adding margin: at 0 m visibility the car left the track on the first corner in both trials (22 exit steps, DNF), while at 3 m it finished 0.6 s slower than the Gaussian (10.51 vs 9.90 s, 2 trials). The default therefore keeps the Gaussian in the stages and uses the mixture only for the terminal braking friction.
 
 Two consequences:
-- **The mixture changes nothing in our runs.** The braking window starts at the horizon end, 15 m ahead. For visibility up to about 11 m every window point is at least 3.6 m past sight, where both the Gaussian and the mixture quantile sit at the 0.4 floor; at full visibility nothing is unseen. So `prob` gives the same laps as the old Gaussian (checked at 0 m and 3 m, 2 trials each), and its braking friction equals onboard's floor.
+- **The mixture changes nothing in our runs.** The braking window starts at the horizon end, 15 m ahead. For visibility below about 13 m every window point is more than 1.5 m past sight, where the mixture quantile sits at the 0.4 floor; at full visibility nothing is unseen. So `prob` gives the same laps as the old Gaussian (checked at 0 m and 3 m, 2 trials each), and its braking friction equals onboard's floor.
 - **The default Gaussian has the same weakness, further out.** Its stage friction drops from about 0.97 at the frontier to the 0.4 floor about 2–4 m past it, so over most of the unseen horizon `prob` also feeds a low μ into the tire model. That is a likely contributor to `prob`'s exits and DNFs at short visibility (not isolated). A cleaner design would give the stages a best estimate (e.g. the map mean) and keep low quantiles for μ_b only; that changes `prob`'s results, so it is left for after the report.
 
 ### Paired rain experiment
@@ -154,7 +154,7 @@ Each trial gives `map`, `gaussian` (old prior) and `prob` identical rain, with a
 
 What the controller solves, what each terminal set guarantees, and under which assumptions. File and line references are to `ryan/final` as merged for the report.
 
-### The optimization problem (dynamic NMPC, `racing_mpc/nmpc_dyn.py`, lines 107–172)
+### The optimization problem (dynamic NMPC, `racing_mpc/nmpc_dyn.py`, lines 107–166)
 
 Variables: states $x_k = [e_{y}, e_{\psi}, v_x, v_y, r, \delta]_k$ for $k = 0..N$, inputs $u_k = [a, \dot\delta]_k$ for $k = 0..N-1$, slacks $S_{w,k}, S_{v,k}, S_{\alpha,k} \ge 0$. $N = 30$, $\Delta s = 0.5$ m, $c_\mu = 0.95$, and $\mu_k$ is the friction the belief gives for node $k$.
 
@@ -210,31 +210,32 @@ $d$ is the distance past the visibility limit; within visibility every level use
 
 ### What the speed-profile set guarantees, and when
 
-**Claim.** If the terminal constraint is satisfiable with zero slack at one step, it stays satisfiable at every later step (recursive feasibility), as long as:
+**Claim (nominal).** If the problem is feasible with zero slack at one step, it stays feasible with zero slack at the next (nominal recursive feasibility), as long as:
 
-1. **A1, nominal model:** the plant behaves like the MPC's model.
-2. **A2, conservative braking friction:** $c_\mu\,\mu_b(\sigma) \le \mu_{\text{true}}(\sigma, t)$ over the window, including rain that arrives while the car is braking.
-3. **A3, no downward revision:** $\mu_b$ at a given point does not decrease between steps.
+1. **A1, nominal model:** the plant behaves like the MPC's model. This never holds exactly here: the plant's tires use μ (the model uses $c_\mu\mu$) and it has a steering servo.
+2. **A2, conservative friction:** the friction the NMPC uses never exceeds the truth: $c_\mu\,\mu_k \le \mu_{\text{true}}$ on the stages (it sets the hard friction-share constraint and the tire law) and $c_\mu\,\mu_b \le \mu_{\text{true}}$ over the 40 m window, including rain that arrives while the car is braking.
+3. **A3, no downward revision:** neither $\mu_k$ nor $\mu_b$ at a given point decreases between steps.
 4. **A4, known geometry:** the 40 m of track past the horizon is known; in our setup the track map is exact and only friction is uncertain.
 5. **A5, lateral feasibility:** the car can follow the track's curvature at the terminal speed; only speed is constrained at the horizon end, not $e_y$ or $e_\psi$.
 
-**Why.** If $v_N \le v_{\text{safe}}(s_N)$, the braking profile above is a feasible continuation (A2, A4, A5). Shift the plan by the distance the car travelled in one control period ($v\,dt$, 0.15–0.5 m, at most one node) and continue along that profile: the new terminal node lies on the profile, and its own 40 m window reaches further, so its cap is at least as high. The new problem therefore has a feasible point with zero terminal slack (A1, A3).
+**Why.** If $v_N \le v_{\text{safe}}(s_N)$, the braking profile above is a feasible continuation (A2, A4, A5). Shift the plan by the distance the car travelled in one control period ($v\,dt$, 0.15–0.5 m, at most one node; the tail is interpolated onto the new grid, an error we neglect) and continue along that profile: the new terminal node lies on the profile, and its own 40 m window reaches further, so its cap is at least as high. The new problem therefore has a feasible point with zero terminal slack (A1, A3).
 
 **Which levels satisfy the assumptions.**
 
-| Level | A2 (conservative μ_b) | A3 (no downward revision) | Guarantee holds? |
+| Level | A2 (stages and window) | A3 (no downward revision) | Guarantee holds? |
 |---|---|---|---|
-| oracle | no: between broadcasts the last broadcast overestimates μ while rain spreads | no: a broadcast lowers μ_b when rain arrives | no; only while friction is not changing |
+| oracle | stages and window: yes with visibility ≥ 15 m between broadcasts; no while rain spreads after a broadcast | no: a broadcast lowers μ when rain arrives | only with visibility ≥ 15 m and friction not changing |
 | map | no: dry map in the rain | yes (static) | no; this is why map crashes with or without the set |
-| onboard | yes: floor 0.4 is below every friction in our scenarios (rain gives 0.5) | yes when visibility < 15 m (the whole window is past sight, at the constant floor); at full visibility the window uses the true μ, which drops when rain arrives | yes for visibility < 15 m, under A1 |
-| prob | when visibility ≲ 11 m, yes: the whole window is ≥ 3.6 m past sight, where both the Gaussian and the mixture quantile are at the 0.4 floor. Otherwise only if $\hat\mu - z\sigma \le \mu_{\text{true}}$ | yes | for visibility ≲ 11 m, as onboard ($\mu_b$ is the same floor); prob then differs from onboard only in its stage friction |
+| onboard | window: yes for visibility < 15 m (constant floor 0.4, below every friction in our scenarios; rain gives 0.5). Stages: no, unseen stages use the felt friction (1.0 on dry road even with rain ahead) | window: yes for visibility < 15 m. Stages: no, they drop when the car enters rain | terminal ingredient only; a 20 m horizon (more stages under the felt friction) made onboard leave the synthetic track |
+| prob | window: yes below about 13 m visibility (the dry/rain mixture quantile reaches the 0.4 floor about 1.5 m past sight). Stages: only if $\hat\mu_{\text{map}} - 1.645\sigma \le \mu_{\text{true}}$, false in rain | window: yes. Stages: yes | terminal ingredient only, below about 13 m |
 
 **What is not claimed.**
 
 - **No robustness guarantee.** Under model mismatch (A1 fails), recursive feasibility is not proven; we measure it instead.
 - **No lateral guarantee.** A5 is assumed, not enforced.
 - **No guarantee for `stop` as implemented** (see its limitation above), and none for `none`.
-- **LMPC's guarantee** needs identical conditions on every lap; rain breaks that by design.
+- **LMPC's guarantee** needs identical conditions on every lap (rain breaks that by design), a full cost-to-go (ours is truncated at 30 m) and an invariant safe set (the convex hull is not invariant for the nonlinear model).
+- **Zero terminal slack is not safety.** In the final grid every speed-profile run kept terminal slack below 1e-6, including map runs that crashed: it measures consistency with the belief.
 
 **How it is measured.** A step counts as a terminal violation when `slack_term` $> 10^{-3}$ in the run log. On Nov 26 (32 runs, before the freeze), the 14 runs that finished had 0 terminal violations in 10,204 solves; failures showed up in the stage constraints instead (track and slip slacks) for optimistic beliefs. This is recomputed after the final rerun with
 
@@ -282,7 +283,7 @@ All metrics except the lap times are taken over the whole run, standing start in
 - **Soft terminal constraint.** The guarantee is that a zero-slack solution exists; the slack keeps the solver from failing when an assumption is broken. Violations are counted from the logged slack.
 - **Window length (40 m).** Long enough that $v_{\text{safe}}$ does not bind on straights at $v_{\max} = 10$ m/s (braking from 10 m/s takes about 5 m dry and 11 m in the rain), and within known track. A longer window would only raise $v_{\text{safe}}$.
 - **Standstill at the end of the window.** Standstill is an equilibrium, so the state beyond the window is safe; this is what makes the set invariant. The set requires only that stopping remains possible; the planned trajectory does not stop.
-- **Role of the set.** After the steering fix, the oracle also finishes without it. The set provides the guarantee under A1–A5; consistent with A2, it protects onboard but not map.
+- **Role of the set.** After the steering fix, the oracle also finishes without it. The set provides a nominal guarantee under A1–A5; it does not rescue a wrong belief (map), and for onboard it covers only the braking window.
 
 ## Known issues / modelling choices (read before trusting numbers)
 
@@ -294,7 +295,7 @@ All metrics except the lap times are taken over the whole run, standing start in
    - The friction circle must stay normalized. The unnormalized (a² + a_y² ≤ (μg)²) version caused 200-iteration failures.
    - Don't add a speed cap that duplicates the v ≤ v_max bound. It breaks LICQ and stalls the solver.
 3. **Tire parameters are a modelling choice.** B = 10 and C = 1.25 put the peak slip near 0.3 rad. The F1TENTH Gym cornering stiffness (4.718 /rad) has no saturation.
-4. **Benchmark scope.** Each benchmark uses the same model and margin as its NMPC, so it is a lower bound for that model. The dynamic one also respects the slip-angle limit.
+4. **Benchmark scope.** Each benchmark uses the same model and margin as its NMPC. It is a reference, not a lower bound: the plant's tires use μ (not $c_\mu\mu$), closed-loop constraints are soft, IPOPT finds a local optimum and its cost includes the input penalties. The dynamic one also respects the slip-angle limit.
 5. **Metrics.** Metrics other than `lap_time` (which is the flying lap) are computed over both laps, including the standing start. Definitions are under "Metrics" above.
 6. **Plant simplifications** (to be listed in the report):
    - static axle loads: no load transfer under braking or cornering;
