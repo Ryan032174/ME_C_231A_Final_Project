@@ -5,7 +5,7 @@
 
 A step counts when the logged slack exceeds --tol. Only steps whose solve succeeded are counted; failed
 solves are reported separately (with the largest terminal slack of their last iterate). A terminal count indicates that the solver used the terminal slack at
-that step; with an exact penalty, that means the hard-constrained problem had no solution there
+that step; if the penalty is exact (not verified), that means the hard-constrained problem had no solution there
 (see README, "Exact formulation and guarantees"). Runs come from run_demo.py, run_lmpc.py or
 run_sweep.py --save-runs.
 """
@@ -21,7 +21,7 @@ import numpy as np
 
 RUN = re.compile(r"^run_(?P<track>.+?)_(?P<model>dyn|kin)_(?P<level>oracle|map|onboard|prob)_"
                  r"(?P<term>none|profile|stop|lmpc)_vis(?P<vis>[0-9.e+-]+m|full)(?:_rain)?(?:_[A-Za-z0-9.]+)*\.npz$")
-LMPC = re.compile(r"^lmpc_(?P<level>oracle|map|onboard|prob)(?:_vis[0-9.]+m)?_laps(?P<laps>\d+).*?(?P<nmpc>__nmpc)?\.npz$")
+LMPC = re.compile(r"^lmpc_(?P<level>oracle|map|onboard|prob)(?:_vis[0-9.e+-]+m)?_laps(?P<laps>\d+).*?(?P<nmpc>__nmpc)?\.npz$")
 
 
 def describe(path):

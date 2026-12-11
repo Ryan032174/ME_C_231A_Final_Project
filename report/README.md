@@ -5,7 +5,7 @@
 `figures/` and `tables/` hold the final versions used in the report, so it builds as is:
 
 ```
-latexmk -pdf report.tex
+cd report && latexmk -pdf report.tex
 ```
 
 Or upload `report.tex` with the `figures/` and `tables/` folders to Overleaf.
@@ -17,3 +17,5 @@ python scripts/make_report_figures.py --results results/final --robustness resul
 ```
 
 `video_plan.md` is the 5-minute video timeline (slides and replay scenes).
+
+Only the `.tex` tables regenerate byte-identically on another machine; the PNG figures carry the same data but may differ slightly in font and layout.

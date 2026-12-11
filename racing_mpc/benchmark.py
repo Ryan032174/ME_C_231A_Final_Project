@@ -2,7 +2,7 @@
 
 Same prediction model (kinematic or dynamic), friction margin and hard constraints as the NMPC, over the whole
 lap, with time t as a state so a moving rain front mu(s, t) is handled exactly.
-Flying lap: the states and inputs are periodic.  The lap time is a reference, not a strict lower
+Flying lap: the states (except time) are periodic.  The lap time is a reference, not a strict lower
 bound for closed-loop runs: the plant's tires use mu (not mu_scale*mu), closed-loop constraints are
 soft, IPOPT returns a local optimum and the cost includes the input penalties.
 """

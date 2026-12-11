@@ -36,11 +36,11 @@ def wrap_angle(a):
     return (a + np.pi) % (2 * np.pi) - np.pi
 
 
-
 def car_position(s_pred: float, s_meas: float, L: float) -> float:
     """The measured arc length expressed on the same lap as the predicted one (both in [0, L)), so that
     s_pred - result is the short way round. Without delay compensation s_pred == s_meas."""
     return s_pred - ((s_pred - s_meas + L / 2) % L - L / 2)
+
 
 def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfig | None = None,
         vp: VehicleParams | None = None, on_lap=None, plant_vp: VehicleParams | None = None):

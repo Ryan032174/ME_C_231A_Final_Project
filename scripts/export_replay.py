@@ -68,7 +68,7 @@ def _run_dict(R, k, name=None, color=None):
 
 
 FORMAT, VERSION = "racing-mpc-replay", 1
-LMPC_NAME = re.compile(r"^lmpc_(?P<level>oracle|map|onboard|prob)(?:_vis[0-9.]+m)?_laps(?P<laps>\d+)(?P<rest>(?:_[A-Za-z0-9]+)*?)(?P<nmpc>__nmpc)?\.npz$")
+LMPC_NAME = re.compile(r"^lmpc_(?P<level>oracle|map|onboard|prob)(?:_vis[0-9.e+-]+m)?_laps(?P<laps>\d+)(?P<rest>(?:_[A-Za-z0-9]+)*?)(?P<nmpc>__nmpc)?\.npz$")
 NAME = re.compile(r"^run_(?P<track>.+)_(?P<model>dyn|kin)_(?P<level>oracle|map|onboard|prob)_(?P<term>none|profile|stop|lmpc)"
                   r"_vis(?P<vis>[^_]+?)(?P<rain>_rain)?\.npz$")
 

@@ -2,7 +2,7 @@
 
 Footage comes from two places:
 - **Slides:** the 10-slide video deck. Its speaker notes are background; the "What to say" column below is the voice-over. The cover slide is not in the timeline (0:00 is a replay with a title overlay); use it as the YouTube thumbnail if you like.
-- **Replays:** the 3D replay viewer, either `viewer/replay.html` after `python scripts/export_replay.py --all --runs results/final/runs`, or the three hosted pages that Ryan shares (information levels compared, terminal sets compared, visibility compared). For the LMPC scene in a local export, first copy `results/final/lmpc_oracle/lmpc_oracle_laps8_rain5*.npz` into `results/`. Before recording, open each page and check that the scene named below is in its scene menu.
+- **Replays:** the 3D replay viewer, either `viewer/replay.html` after `python scripts/export_replay.py --all --runs results/final/runs`, or the three hosted pages that Ryan shares (information levels compared, terminal sets compared, visibility compared). (The rerun scripts copy the LMPC runs into `results/final/runs`, so the export includes the LMPC scenes.) Before recording, open each page and check that the scene named below is in its scene menu.
 
 To record:
 - Use OBS, or Win+Alt+R with the Xbox Game Bar.
