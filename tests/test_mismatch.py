@@ -58,3 +58,11 @@ def test_delay_comp_belief_position_across_start_line():
     beyond = b._beyond(nodes, s_car)
     assert np.all(beyond[nodes > s_car + 3.0 + 1e-9] > 0)   # nodes past the visibility limit stay unseen
     assert np.all(b._beyond(nodes, s_meas) == 0)             # the bug this guards against
+
+
+def test_car_position_reverse_edge_and_identity():
+    from racing_mpc.sim import car_position
+    L = 100.0
+    assert abs(car_position(L - 0.2, 0.3, L) - (L + 0.3)) < 1e-12   # measurement crossed, prediction not
+    for s in (0.0, 0.1, 37.5, 50.0, 99.9):
+        assert car_position(s, s, L) == s

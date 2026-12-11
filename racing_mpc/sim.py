@@ -209,7 +209,7 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         if res["ok"]:
             u = res["u"]
             last_plan, t_plan = res["U"], t
-        else:  # fallback: next input of the last successful plan, with mild braking
+        else:  # fallback: next input of the last successful plan (mild braking for the kinematic model only)
             n_fail += 1
             if last_plan is not None:
                 k = min(int(v * (t - t_plan) / c.ds), c.N - 1)

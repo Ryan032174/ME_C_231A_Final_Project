@@ -504,8 +504,10 @@ def main():
     if a.strict:  # every input the report's figures and tables are built from must be present
         need = [os.path.join(a.results, f"sweep_{t}dyn_braking_rain_rain{v}.csv")
                 for t in ("", "IMS_", "Montreal_", "Oschersleben_", "Spielberg_", "Zandvoort_") for v in ("", "_vis0")]
-        need += [os.path.join(a.results, d, "summary.csv") for d in ("mc_vis3", "mc_vis0", "mc_Oschersleben_vis3", "mc_Oschersleben_vis0")]
-        need += [os.path.join(a.robustness, f"mc_{t}_vis{v}", "summary.csv") for t in ("IMS", "Montreal", "Spielberg", "Zandvoort") for v in (3, 0)]
+        need += [os.path.join(a.results, d, f) for d in ("mc_vis3", "mc_vis0", "mc_Oschersleben_vis3", "mc_Oschersleben_vis0")
+                 for f in ("summary.csv", "trials.csv")]
+        need += [os.path.join(a.robustness, f"mc_{t}_vis{v}", f) for t in ("IMS", "Montreal", "Spielberg", "Zandvoort") for v in (3, 0)
+                 for f in ("summary.csv", "trials.csv")]
         need += [os.path.join(a.robustness, f"stress_{t}.csv") for t in ("synthetic", "Oschersleben")]
         need += [os.path.join(a.robustness, "delay", f"mismatch_{t}.csv") for t in ("synthetic", "Oschersleben")]
         need += [os.path.join(a.results, "runs", f"run_Oschersleben_dyn_{lv}_profile_vis3m_rain.npz") for lv in ("oracle", "map", "onboard")]
