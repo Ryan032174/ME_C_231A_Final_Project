@@ -10,7 +10,7 @@ Integration in s: implicit trapezoidal rule (A-stable; the tire modes are stiff 
 
     min  sum_k ds / sdot_k + sum_k ||Delta u_k||^2_R  (+ slack penalties)
     s.t. dynamics, track bounds,
-         per-axle friction:  (a / (mu_k g))^2 <= 1  (longitudinal share of the L2 circle; the lateral
+         per-axle friction:  (a / (c_mu mu_k g))^2 <= 0.98  (longitudinal share of the L2 circle; the lateral
                              share is built into the tire law Fy = mu Fz sqrt(1-(a/mu g)^2) sin(C atan(B alpha)))
          stability:          |alpha_f|, |alpha_r| <= alpha_lim  (stay below the tire peak)
          terminal (as in nmpc.py): per-node cap on vx^2.

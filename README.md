@@ -25,7 +25,7 @@ python scripts/feasibility_check.py                                           # 
 
 Working on the repo as a team: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Defaults: `--model dyn` and `--scenario braking_rain`. A two-lap run takes about 40 s on the synthetic track on a fast Linux machine and about 100 s on the report laptop (Oschersleben about three times longer); on the report laptop per-run mean solve times were 22–451 ms depending on the configuration and load. Run every script from the repository root (`python scripts/...`; use `python3` where `python` is not available, as on many Linux/macOS machines). The full reruns are `scripts/final_rerun.ps1` and `scripts/robustness_rerun.ps1` on Windows, or `bash scripts/final_rerun.sh` and `bash scripts/robustness_rerun.sh` on Linux/macOS (same steps). Saved run files store their settings, the git commit and the numpy/casadi versions in `meta.config`. Results depend slightly on the machine and library versions: the synthetic oracle lap at 3 m was 9.98 s on the report laptop and 9.71 s on a Linux machine (see the reproducibility section); outcomes reproduced for oracle, map and onboard (prob on Oschersleben flipped), lap times within 0.27 s.
+Defaults: `--model dyn` and `--scenario braking_rain`. A two-lap run takes about 40 s on the synthetic track on a fast Linux machine and about 100 s on the report laptop (Oschersleben about three times longer); on the report laptop per-run mean solve times were 22–451 ms depending on the configuration and load. Run every script from the repository root (`python scripts/...`; use `python3` where `python` is not available, as on many Linux/macOS machines). The full reruns are `scripts/final_rerun.ps1` and `scripts/robustness_rerun.ps1` on Windows, or `bash scripts/final_rerun.sh` and `bash scripts/robustness_rerun.sh` on Linux/macOS (same steps). Run files saved from Dec 11 on store their settings, the git commit and the numpy/casadi versions in `meta.config` (the frozen Dec 8–9 runs predate this). Results depend slightly on the machine and library versions: the synthetic oracle lap at 3 m was 9.98 s on the report laptop and 9.71 s on a Linux machine (see the reproducibility section); outcomes reproduced for oracle, map and onboard (prob on Oschersleben flipped), lap times within 0.27 s.
 
 ## Layout
 
@@ -83,7 +83,7 @@ Then open `viewer/replay.html` in a browser (straight from disk; it needs intern
 - **prediction models:** dynamic vs kinematic NMPC;
 - **controllers:** LMPC vs the speed-profile NMPC on the same laps (`run_lmpc.py --with-nmpc`).
 
-Only saved runs can be replayed: `run_demo.py`, `run_lmpc.py`, or `run_sweep.py --save-runs`. A saved run replaces an earlier one with the same settings. `export_replay.py --all --tracks Oschersleben Montreal` or `--kinds beliefs controllers` limits what is exported, which keeps the viewer files small after a full grid. At 0 m visibility no fog is drawn and the camera label says "tires only".
+Only saved runs can be replayed: `run_demo.py`, `run_lmpc.py`, or `run_sweep.py --save-runs`. `run_sweep.py --save-runs` replaces an earlier run with the same settings; `run_demo.py` and `run_lmpc.py` refuse unless given `--force`. `export_replay.py --all --tracks Oschersleben Montreal` or `--kinds beliefs controllers` limits what is exported, which keeps the viewer files small after a full grid. At 0 m visibility no fog is drawn and the camera label says "tires only".
 
 **Real scenery.** `fetch_osm.py` downloads buildings, woods, water, fields and roads around each circuit into `results/osm/`. The export fits our centerline onto the real circuit (ignoring kart tracks and pit lanes) and places them at the track's scale. Without these files, or if the fit fails, the viewer uses generic scenery. Map data is not committed, so each person runs `fetch_osm.py` once. If the public servers are busy it retries; run it again later, and finished tracks are skipped. One track: `python scripts/fetch_osm.py Spielberg --radius 1500`. Map data © OpenStreetMap contributors (ODbL), credited in the viewer.
 
@@ -106,7 +106,7 @@ For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ �
 - **Dynamic single-track model (default, `nmpc_dyn.py`)** in the Frenet frame: x = [e_y, e_ψ, v_x, v_y, r, δ], u = [a, steering rate]. It uses the same simplified Pacejka tire law as the plant, integrated in s with the implicit trapezoidal rule, keeps both slip angles below 80% of the tire peak, and uses 95% of the believed friction.
 - **Kinematic bicycle (`--model kin`, `nmpc.py`):** x = [e_y, e_ψ, v], u = [a, δ], integrated with RK4 in s. It needs 75% of the believed friction (Known issues 1).
 - N = 30 stages with Δs = 0.5 m, so the horizon is 15 m. Visibility sets where the true friction ends and the belief starts (see Information levels).
-- Friction, normalized: kinematic (a/μ_k g)² + (a_y/μ_k g)² ≤ 1 with a_y = v² tan δ / L; dynamic (a/μ_k g)² ≤ 1 per axle, with the lateral share built into the tire law.
+- Friction, normalized: kinematic (a/μ_k g)² + (a_y/μ_k g)² ≤ 1 with a_y = v² tan δ / L; dynamic (a/(c_μ μ_k g))² ≤ 0.98 per axle, with the lateral share built into the tire law.
 - Track bounds, slip angles and the terminal constraint are soft (slack variables with large penalties); the friction limit (dynamic model; soft for `--model kin`), input limits and state bounds are hard. The exact problem is written out under "Exact formulation and guarantees" below.
 
 **Terminal options** (`NMPCConfig.terminal`):
@@ -255,7 +255,7 @@ One offline optimal control problem over a whole lap, solved with IPOPT (tol $10
 - **Friction:** the true $\mu(s, t)$ at each segment's midpoint in $s$ and $t$, so the moving rain front is exact.
 - **Cost:** lap time $t_K - t_0$ plus the same input penalties as the NMPC ($r_a$ on the change in $a$, $r_{\dot\delta}$ on the steering rate).
 - **Constraints, all hard:** dynamics, friction $\left(a/(c_\mu\mu g)\right)^2 \le 0.98$, slip angles below 80% of the peak, track bounds with the 0.2 m margin, and the NMPC's state and input bounds.
-- **Flying lap:** the states other than time are periodic, $x_K = x_0$, so the rain front is met at the same time as in the closed-loop runs. The start time $t_0$ is set by the script: in `run_sweep.py`, the median flying-lap start time of the sweep's runs that completed 2 laps; in `run_demo.py`, that run's own flying-lap start (0 if it did not reach lap 2); in `run_lmpc.py`, the start of the rain lap for the wet benchmark and 0 for the dry one.
+- **Flying lap:** the states other than time are periodic, $x_K = x_0$, so the rain front is met at the same time as in the closed-loop runs. The start time $t_0$ is set by the script: in `run_sweep.py`, the median flying-lap start time of the sweep's runs that completed 2 laps; in `run_demo.py`, that run's own flying-lap start (0 if it did not complete both laps); in `run_lmpc.py`, the start of the rain lap for the wet benchmark and 0 for the dry one.
 
 It is the minimum lap time of the NMPC's own model and friction margin with full friction knowledge, an infinite horizon and hard constraints. Closed-loop lap times are measured on the plant, and the NMPC's track, slip and terminal constraints are soft, so a closed-loop run can be faster than the benchmark. The kinematic NMPC has its own benchmark (`min_time_lap`).
 
@@ -521,7 +521,7 @@ python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4 --track ../f1tenth_rac
 - **The dry-map prior is what crashes, and the speed-profile set does not prevent it.** At 3 m the map level fails to finish on Oschersleben, Montreal, Spielberg and Zandvoort, with or without the set, because the set is built from the same dry-map friction.
 - **Stop-within-sight is the only formulation with which the map level finishes every track** (with a few exits at 8 m on Spielberg and IMS), but it costs 1.6–2.3× the lap time at 3 m.
 - **A conservative floor gets most of the oracle's value.** Onboard-only finishes every track with no exits, within about 0.3 s of the oracle (speed-profile and no terminal set).
-- **Calibrated uncertainty is not enough when its mean is biased.** prob (a Gaussian around the map), with the speed-profile set, leaves the track on Montreal at every visibility and DNFs on Oschersleben (3 m) and Zandvoort (8 m) with the speed-profile set.
+- **Calibrated uncertainty is not enough when its mean is biased.** prob (a Gaussian around the map), with the speed-profile set, leaves the track on Montreal at every visibility and DNFs on Oschersleben (3 m) and Zandvoort (8 m).
 - **IMS shows no information effect at all.** Its rain zone is too short to matter; this is a scenario limitation, not a result.
 
 **Controller robustness fixes found on this track** (they also apply to the synthetic results):
