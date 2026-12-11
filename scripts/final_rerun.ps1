@@ -1,6 +1,6 @@
 # Frozen final rerun: every number in the report comes from this script, on one machine.
 #
-#   cd C:\Users\Admin\Desktop\ME_C_231A_Final_Project
+#   cd <your clone of the repository>
 #   powershell -ExecutionPolicy Bypass -File scripts\final_rerun.ps1
 #
 # Writes everything under results\final\ (a new folder, so nothing older is overwritten).

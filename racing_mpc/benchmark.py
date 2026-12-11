@@ -1,9 +1,10 @@
 """God's-eye benchmark: offline full-lap minimum-time OCP with perfect friction knowledge.
 
-Same spatial kinematic bicycle and L2 friction circle as the NMPC, but over the whole
+Same prediction model (kinematic or dynamic), friction margin and hard constraints as the NMPC, over the whole
 lap, with time t as a state so a moving rain front mu(s, t) is handled exactly.
-Flying lap: e_y, e_psi, v and the inputs are periodic.  The lap time is a lower
-bound for every information level that uses the same model and friction margin.
+Flying lap: the states and inputs are periodic.  The lap time is a reference, not a strict lower
+bound for closed-loop runs: the plant's tires use mu (not mu_scale*mu), closed-loop constraints are
+soft, IPOPT returns a local optimum and the cost includes the input penalties.
 """
 from __future__ import annotations
 

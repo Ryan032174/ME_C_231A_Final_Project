@@ -149,7 +149,8 @@ def _track_of(path):
     try:
         with np.load(path, allow_pickle=False) as z:
             return json.loads(str(z["meta"])).get("track") or "synthetic"
-    except Exception:
+    except Exception as e:  # unreadable file: say so instead of silently labelling it
+        print(f"warning: cannot read the track name from {path} ({e}); assuming synthetic", file=sys.stderr)
         return "synthetic"
 
 

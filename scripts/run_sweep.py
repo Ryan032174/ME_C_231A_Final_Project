@@ -39,6 +39,21 @@ def get_track(track_csv):
     return load_f1tenth_csv(track_csv, name=name)
 
 
+def run_suffix(model, mu_scale, scenario, sigma_max, sigma_rate):
+    """Extra file-name part for settings that differ from the defaults, so runs saved by one sweep
+    with several values never overwrite each other (default runs keep their usual names)."""
+    parts = []
+    if mu_scale is not None and not np.isclose(mu_scale, 0.95 if model == "dyn" else 0.75):
+        parts.append(f"cmu{mu_scale:g}")
+    if scenario != "braking_rain":
+        parts.append(scenario)
+    if not np.isclose(sigma_max, 0.4):
+        parts.append(f"smax{sigma_max:g}")
+    if not np.isclose(sigma_rate, 0.10):
+        parts.append(f"srate{sigma_rate:g}")
+    return "".join("_" + x for x in parts)
+
+
 def one(args):
     level, terminal, vis, rain, mu_scale, model, scenario, sigma_max, sigma_rate, track_csv, save_dir = args
     track = get_track(track_csv)
@@ -51,7 +66,8 @@ def one(args):
              t_fly=res["lap_start_times"][-1] if len(res["lap_start_times"]) >= 2 else np.nan)
     if save_dir:  # same file name and title as run_demo.py, so export_replay.py --all picks it up
         vis_txt = "full" if vis > 1e6 else f"{vis:g}m"
-        tag = f"{track.name}_{model}_{level}_{terminal}_vis{vis_txt}{'_rain' if rain else ''}"
+        tag = (f"{track.name}_{model}_{level}_{terminal}_vis{vis_txt}{'_rain' if rain else ''}"
+               f"{run_suffix(model, mu_scale, scenario, sigma_max, sigma_rate)}")
         save_run(os.path.join(save_dir, f"run_{tag}.npz"), res, track, fric, vis, ncfg.ds,
                  title=f"{track.name} / {model} / {level} / terminal {terminal} / visibility {vis_txt}")
     print(f"{level:8s} {terminal:8s} vis={vis:<6g} lap={m['lap_time']:.2f} exits={m['n_track_exit']} "
@@ -79,7 +95,12 @@ def main():
                          "replaces a saved run with the same settings")
     ap.add_argument("--jobs", type=int, default=os.cpu_count())
     ap.add_argument("--out", default="results")
+    ap.add_argument("--force", action="store_true", help="overwrite an existing sweep CSV with the same tag")
     a = ap.parse_args()
+    tag = f"{(get_track(a.track).name + '_') if a.track else ''}{a.model}_{a.scenario}{'_rain' if a.rain else ''}{a.tag}"
+    csv_path = os.path.join(a.out, f"sweep_{tag}.csv")
+    if os.path.exists(csv_path) and not a.force:
+        sys.exit(f"{csv_path} exists; pass --force to overwrite it or --tag/--out to write elsewhere")
     if a.save_runs:
         os.makedirs(a.save_runs, exist_ok=True)
     os.makedirs(a.out, exist_ok=True)
@@ -91,13 +112,16 @@ def main():
     df["vis_label"] = df["d_vis"].map(lambda v: "full" if v > 1e6 else f"{v:g} m")
     track = get_track(a.track)
     # benchmark starts its flying lap at the median flying-lap start time of the runs (rain is time-varying)
-    t_fly = float(np.nanmedian(df["t_fly"]))
+    if df["t_fly"].notna().any():
+        t_fly = float(np.nanmedian(df["t_fly"]))
+    else:  # every run ended before its flying lap
+        print("warning: no run reached a flying lap; benchmark starts at t = 0", flush=True)
+        t_fly = 0.0
     bfun = min_time_lap_dyn if a.model == "dyn" else min_time_lap
     bench = bfun(track, default_field(track.L, rain=a.rain, scenario=a.scenario, track=track),
                  make_cfg(a.model, "profile", a.mu_scale), t_start=t_fly)
     df["bench_lap_time"] = bench["lap_time"]
-    tag = f"{(get_track(a.track).name + '_') if a.track else ''}{a.model}_{a.scenario}{'_rain' if a.rain else ''}{a.tag}"
-    df.to_csv(os.path.join(a.out, f"sweep_{tag}.csv"), index=False)
+    df.to_csv(csv_path, index=False)
     for metric, lab, b in (("lap_time", "flying lap time [s]", bench["lap_time"]),
                            ("frac_past_peak", "fraction of steps with slip past the tire peak", None),
                            ("n_track_exit", "steps with car outside track", None)):

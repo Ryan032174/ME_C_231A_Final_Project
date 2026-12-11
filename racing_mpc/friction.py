@@ -108,7 +108,7 @@ def default_field(L: float, rain: bool = True, scenario: str = "braking_rain", t
     rf = None
     if rain and scenario == "baseline":
         rf = RainFront(t_start=6.0, s_start=0.80 * L, speed=3.0, length=0.15 * L, factor=0.6)
-    elif rain and track is None or (rain and getattr(track, "name", "") == "synthetic"):
+    elif rain and (track is None or getattr(track, "name", "") == "synthetic"):
         rf = RainFront(t_start=3.0, s_start=0.12 * L, speed=4.0, length=0.17 * L, factor=0.5)
     elif rain:  # any other track: rain over its biggest braking zone, developed before lap 2
         s0, s_apex = biggest_braking_zone(track)

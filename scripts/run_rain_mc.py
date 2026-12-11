@@ -136,6 +136,7 @@ def main():
     ap.add_argument("--factor-range", type=float, nargs=2, default=(0.45, 0.55),
                     metavar=("LOW", "HIGH"), help="uniform rain multipliers (use equal values for fixed strength)")
     ap.add_argument("--out", type=Path, default=Path("results/rain_mc"))
+    ap.add_argument("--force", action="store_true", help="overwrite existing trials.csv/summary.csv in --out")
     args = ap.parse_args()
     if min(args.trials, args.jobs) < 1 or args.seed < 0 or len(set(args.levels)) != len(args.levels):
         ap.error("Provide positive trial/job counts, a nonnegative seed and distinct levels.")
@@ -143,6 +144,8 @@ def main():
         ap.error("Require 0 < epsilon < 0.5, 0 <= p-rain <= 1 and 0 < wet-factor <= 1.")
     if not (args.vis >= 0 and 0 <= args.jitter_frac <= 0.5 and 0 < args.factor_range[0] <= args.factor_range[1] <= 1):
         ap.error("Check visibility, jitter fraction [0, 0.5] and ordered rain multipliers in (0, 1].")
+    if (args.out / "summary.csv").exists() and not args.force:
+        ap.error(f"{args.out / 'summary.csv'} exists; pass --force to overwrite it or choose another --out")
 
     worker = partial(run_trial, args=args)
     if args.jobs == 1:

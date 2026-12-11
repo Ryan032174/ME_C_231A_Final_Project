@@ -38,3 +38,30 @@ def test_dyn_nmpc_solves():
 def test_dyn_benchmark_solves_and_is_close_to_kinematic():
     b = min_time_lap_dyn(TRACK, default_field(TRACK.L, rain=False))
     assert 0.95 * b["kin_lap_time"] < b["lap_time"] < 1.10 * b["kin_lap_time"]
+
+
+def test_dyn_terminal_speed_cap_is_met_without_slack():
+    """The dynamic NMPC (the controller behind every result) keeps v_N under a reachable terminal cap."""
+    cfg = DynNMPCConfig()
+    m = SpatialDynNMPC(cfg)
+    nodes = cfg.ds * np.arange(cfg.N + 1)
+    mids = nodes[:-1] + cfg.ds / 2
+    vmax2 = np.full(cfg.N + 1, 400.0)
+    vmax2[-1] = 2.0 ** 2
+    r = m.solve([0, 0, 4.0, 0, 0, 0], TRACK.kappa(mids), np.ones(cfg.N), TRACK.width_left(nodes),
+                TRACK.width_right(nodes), [0, 0], vmax2)
+    assert r["ok"]
+    assert r["X"][2, -1] <= 2.0 + 1e-3
+
+
+def test_closed_loop_onboard_lap_needs_no_terminal_slack():
+    """One rain lap, onboard belief, 3 m visibility, speed-profile set: the car finishes, stays on the
+    track and never relaxes the terminal constraint (the nominal recursive-feasibility claim)."""
+    from racing_mpc.info import FrictionBelief
+    from racing_mpc.sim import SimConfig, run
+    fric = default_field(TRACK.L, rain=True, track=TRACK)
+    res = run(TRACK, fric, FrictionBelief("onboard", d_vis=3.0),
+              SimConfig(nmpc=DynNMPCConfig(terminal="profile"), v0=3.0, n_laps=1, t_max=30.0))
+    assert res["finished"]
+    assert res["metrics"]["n_track_exit"] == 0
+    assert np.max(res["log"]["slack_term"]) < 1e-3

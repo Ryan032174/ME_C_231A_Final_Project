@@ -1,6 +1,8 @@
-numpy
-scipy
-casadi>=3.6
-matplotlib
-pandas
-pytest
+# Tested with Python 3.11-3.13 and numpy 2.x, scipy 1.18, casadi 3.8.2, matplotlib 3.11, pandas 3.0, pytest 9.
+# IPOPT results differ slightly between machines and library versions (see README, reproducibility).
+numpy>=1.24
+scipy>=1.10
+casadi>=3.6,<4
+matplotlib>=3.7
+pandas>=2.0
+pytest>=7

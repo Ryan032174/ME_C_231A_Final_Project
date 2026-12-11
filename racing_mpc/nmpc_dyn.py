@@ -79,7 +79,7 @@ class DynNMPCConfig:
     mu_scale: float = 0.95
     terminal: str = "profile"  # 'none' | 'profile' | 'stop' | 'lmpc'
     max_iter: int = 200
-    model: str = "dyn"        # read by sim.py
+    model: str = "dyn"        # label only (sim.py dispatches on the config class)
     # LMPC (terminal='lmpc'): local sampled safe set from stored laps
     ss_laps: int = 4          # how many previous laps contribute points
     ss_offsets: tuple = (-0.5, 0.0, 0.5)   # arc-length offsets around s_N [m]

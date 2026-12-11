@@ -54,6 +54,10 @@ def main():
     bench = (min_time_lap_dyn if a.model == "dyn" else min_time_lap)(track, fric, ncfg, t_start=t_fly)
     vis_txt = "full" if a.vis > 1e6 else f"{a.vis:g} m"
     tag = f"{track.name}_{a.model}_{a.level}_{a.terminal}_vis{vis_txt.replace(' ', '')}{'_rain' if a.rain else ''}"
+    if a.mu_scale is not None and abs(a.mu_scale - (0.95 if a.model == "dyn" else 0.75)) > 1e-9:
+        tag += f"_cmu{a.mu_scale:g}"
+    if a.scenario != "braking_rain":
+        tag += f"_{a.scenario}"
     m = dict(res["metrics"], bench_lap_time=bench["lap_time"])
     print(json.dumps(m, indent=2))
     plot_run(res, track, fric, bench, title=f"{a.model} model / {a.level} / terminal {a.terminal} / visibility {vis_txt}{' / rain' if a.rain else ''}",

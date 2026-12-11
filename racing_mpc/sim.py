@@ -38,7 +38,8 @@ def wrap_angle(a):
 
 def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfig | None = None,
         vp: VehicleParams | None = None, on_lap=None, plant_vp: VehicleParams | None = None):
-    """on_lap(k, t) is called when lap k (1-based count of completed laps) ends at time t.
+    """on_lap(k, t) is called when lap k (1-based count of completed laps) ends, with t the end of the
+    control period in which the line was crossed (lap_times use the interpolated crossing time).
     vp: vehicle parameters the NMPC assumes; plant_vp: the true plant's (default vp, i.e. no mismatch)."""
     cfg = cfg or SimConfig()
     c = cfg.nmpc
@@ -144,6 +145,7 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
         if cfg.delay_comp and pending:
             # Delay compensation: the commands in `pending` will act before this solve's command does,
             # so solve from the state predicted (nominal model, felt friction) after they have acted.
+            # Friction is held at its current value over the prediction (time is not advanced).
             for u_q in pending:
                 x = model_plant.step(x, u_q, cfg.dt, lambda X, Y, dt_off: mu_felt)
             s, ey = track.to_frenet(x[0], x[1], s)
@@ -242,7 +244,8 @@ def run(track: Track, fric: FrictionField, belief: FrictionBelief, cfg: SimConfi
 
 
 def metrics(log, track, lap_times, n_fail, c, alpha_peak):
-    w = np.minimum(track.width_left(log["s"]), track.width_right(log["s"]))
+    # half-width on the side the car is on (e_y > 0 is left), as in scripts/run_rain_mc.py
+    w = np.where(log["ey"] >= 0, track.width_left(log["s"]), track.width_right(log["s"]))
     a_cmd = np.hypot(log["a"], log["a_y_cmd"])
     return dict(
         lap_time=lap_times[-1] if len(lap_times) >= 2 else np.nan,   # flying lap
