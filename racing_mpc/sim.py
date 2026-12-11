@@ -257,6 +257,6 @@ def metrics(log, track, lap_times, n_fail, c, alpha_peak):
         frac_axle_sat=float(np.mean(np.maximum(log["util_f"], log["util_r"]) > 0.98)),   # includes full throttle
         frac_past_peak=float(np.mean(np.maximum(np.abs(log["alpha_f"]), np.abs(log["alpha_r"])) > alpha_peak)),
         max_abs_beta_deg=float(np.degrees(np.max(np.abs(log["beta"])))),
-        n_track_exit=int(np.sum(np.abs(log["ey"]) > w - 0.155)),            # car edge past the track edge
+        n_track_exit=int(np.sum(np.abs(log["ey"]) > w - VehicleParams().width / 2)),  # car edge past the track edge
         max_abs_ey=float(np.max(np.abs(log["ey"]))),
     )

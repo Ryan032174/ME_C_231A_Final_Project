@@ -2,9 +2,10 @@
 
 Example (reduced grid, ~36 runs):
     python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4
-Writes results/sweep.csv and results/sweep_<metric>.png.
+Writes <out>/sweep_<tag>.csv and <out>/sweep_<tag>_<metric>.png (refuses to overwrite without --force).
 """
 import argparse
+from dataclasses import asdict
 import itertools
 import os
 import sys
@@ -69,7 +70,9 @@ def one(args):
         tag = (f"{track.name}_{model}_{level}_{terminal}_vis{vis_txt}{'_rain' if rain else ''}"
                f"{run_suffix(model, mu_scale, scenario, sigma_max, sigma_rate)}")
         save_run(os.path.join(save_dir, f"run_{tag}.npz"), res, track, fric, vis, ncfg.ds,
-                 title=f"{track.name} / {model} / {level} / terminal {terminal} / visibility {vis_txt}")
+                 title=f"{track.name} / {model} / {level} / terminal {terminal} / visibility {vis_txt}",
+                 config=dict(script="run_sweep", level=level, terminal=terminal, model=model, scenario=scenario,
+                             rain=rain, sigma_max=sigma_max, sigma_rate=sigma_rate, nmpc=asdict(ncfg)))
     print(f"{level:8s} {terminal:8s} vis={vis:<6g} lap={m['lap_time']:.2f} exits={m['n_track_exit']} "
           f"fails={m['n_solver_fail']}", flush=True)
     return m

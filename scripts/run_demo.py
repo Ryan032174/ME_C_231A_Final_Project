@@ -5,6 +5,7 @@ Example:
     python scripts/run_demo.py --level onboard --terminal stop --vis 4 --rain
 """
 import argparse
+from dataclasses import asdict
 import json
 import os
 import sys
@@ -40,6 +41,7 @@ def main():
     ap.add_argument("--scenario", default="braking_rain", choices=["baseline", "braking_rain"])
     ap.add_argument("--track", default=None, help="f1tenth_racetracks centerline CSV (optional)")
     ap.add_argument("--out", default="results")
+    ap.add_argument("--force", action="store_true", help="overwrite an existing run file with the same name")
     a = ap.parse_args()
 
     os.makedirs(a.out, exist_ok=True)
@@ -47,23 +49,27 @@ def main():
         track = load_f1tenth_csv(a.track, name=os.path.basename(a.track).replace("_centerline.csv", ""))
     else:
         track = synthetic_track()
-    fric = default_field(track.L, rain=a.rain, scenario=a.scenario, track=track)
-    ncfg = make_cfg(a.model, a.terminal, a.mu_scale)
-    res = run(track, fric, FrictionBelief(a.level, d_vis=a.vis), SimConfig(nmpc=ncfg, verbose=True, v0=3.0, t_max=20.0 + 2 * track.L / 3.0))
-    t_fly = res["lap_start_times"][-1] if len(res["lap_start_times"]) >= 2 else 0.0
-    bench = (min_time_lap_dyn if a.model == "dyn" else min_time_lap)(track, fric, ncfg, t_start=t_fly)
     vis_txt = "full" if a.vis > 1e6 else f"{a.vis:g} m"
     tag = f"{track.name}_{a.model}_{a.level}_{a.terminal}_vis{vis_txt.replace(' ', '')}{'_rain' if a.rain else ''}"
     if a.mu_scale is not None and abs(a.mu_scale - (0.95 if a.model == "dyn" else 0.75)) > 1e-9:
         tag += f"_cmu{a.mu_scale:g}"
     if a.scenario != "braking_rain":
         tag += f"_{a.scenario}"
+    if os.path.exists(os.path.join(a.out, f"run_{tag}.npz")) and not a.force:
+        sys.exit(f"{os.path.join(a.out, f'run_{tag}.npz')} exists; pass --force to overwrite it or --out to write elsewhere")
+    fric = default_field(track.L, rain=a.rain, scenario=a.scenario, track=track)
+    ncfg = make_cfg(a.model, a.terminal, a.mu_scale)
+    res = run(track, fric, FrictionBelief(a.level, d_vis=a.vis), SimConfig(nmpc=ncfg, verbose=True, v0=3.0, t_max=20.0 + 2 * track.L / 3.0))
+    t_fly = res["lap_start_times"][-1] if len(res["lap_start_times"]) >= 2 else 0.0
+    bench = (min_time_lap_dyn if a.model == "dyn" else min_time_lap)(track, fric, ncfg, t_start=t_fly)
     m = dict(res["metrics"], bench_lap_time=bench["lap_time"])
     print(json.dumps(m, indent=2))
     plot_run(res, track, fric, bench, title=f"{a.model} model / {a.level} / terminal {a.terminal} / visibility {vis_txt}{' / rain' if a.rain else ''}",
              path=os.path.join(a.out, f"run_{tag}.png"), alpha_peak=Plant().peak_slip())
     save_run(os.path.join(a.out, f"run_{tag}.npz"), res, track, fric, a.vis, ncfg.ds,
-             title=f"{track.name} / {a.model} / {a.level} / terminal {a.terminal} / visibility {vis_txt}")
+             title=f"{track.name} / {a.model} / {a.level} / terminal {a.terminal} / visibility {vis_txt}",
+             config=dict(script="run_demo", level=a.level, terminal=a.terminal, model=a.model, scenario=a.scenario,
+                         rain=a.rain, nmpc=asdict(ncfg)))
     with open(os.path.join(a.out, f"run_{tag}.json"), "w") as fh:
         json.dump(m, fh, indent=2)
 

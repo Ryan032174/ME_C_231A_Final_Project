@@ -105,7 +105,7 @@ def main():
         print(f"  {model} {term:26s} runs: {len(sel):3d}   terminal slack used: {v} of {n} steps ({100 * v / max(n, 1):.2f}%)")
     left_out = sum(1 for r in rows if not r["finished"] or r["terminal"] == "none")
     print(f"Not in the totals: {left_out} run(s) that did not finish or have no terminal set, {skipped} skipped file(s).")
-    print("Notes: 'stop' has no constraint beyond the visibility limit (see README). The LMPC safe-set slack is the "
+    print("Notes: 'stop' caps nodes past the visibility limit at zero speed, which v >= 1 m/s makes infeasible, so it always uses its slack (see README). The LMPC safe-set slack is the "
           "L-inf norm of the unscaled 6-state slack and has a quadratic-only penalty, so it is nonzero at most LMPC steps.")
     if a.csv:
         with open(a.csv, "w", newline="") as fh:

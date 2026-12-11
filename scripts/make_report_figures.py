@@ -8,6 +8,7 @@ Writes  <results>/figures/*.png and <results>/tables/*.tex (booktabs). Missing i
 Every figure has a table with the same numbers, so the colors never carry information alone.
 """
 import argparse
+import sys
 import glob
 import json
 import os
@@ -487,6 +488,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--results", default="results/final")
     ap.add_argument("--robustness", default="results/robustness", help="output of scripts/robustness_rerun.ps1")
+    ap.add_argument("--copy-to", default=None, metavar="DIR",
+                    help="also copy the files the report includes into DIR/figures and DIR/tables (e.g. report)")
+    ap.add_argument("--strict", action="store_true", help="fail if any file the report includes was not produced")
     a = ap.parse_args()
     figs, tables = os.path.join(a.results, "figures"), os.path.join(a.results, "tables")
     os.makedirs(figs, exist_ok=True)
@@ -511,6 +515,22 @@ def main():
     feasibility_summary(a.results, os.path.join(tables, "feasibility_summary.tex"))
     fig_speed(a.results, os.path.join(figs, "speed_oschersleben_vis3.png"))
     robustness_tables(a.robustness, a.results)
+    report_files = [os.path.join(figs, "gap_vis3.png"), os.path.join(figs, "speed_oschersleben_vis3.png"),
+                    os.path.join(tables, "terminals_vis3.tex"),
+                    os.path.join(a.robustness, "tables", "mc_all_tracks.tex"), os.path.join(a.robustness, "tables", "stress.tex")]
+    missing = [f for f in report_files if not os.path.exists(f)]
+    if missing:
+        print("missing report inputs: " + ", ".join(missing))
+        if a.strict:
+            sys.exit(1)
+    if a.copy_to:
+        import shutil
+        for f in report_files:
+            if os.path.exists(f):
+                dest = os.path.join(a.copy_to, "figures" if f.endswith(".png") else "tables")
+                os.makedirs(dest, exist_ok=True)
+                shutil.copy2(f, dest)
+                print("copied", f, "->", dest)
 
 
 if __name__ == "__main__":

@@ -10,12 +10,10 @@ latexmk -pdf report.tex
 
 Or upload `report.tex` with the `figures/` and `tables/` folders to Overleaf.
 
-To regenerate them from the results:
+To regenerate them from the results and copy them here (fails if any input is missing):
 
 ```
-python scripts/make_report_figures.py --results results/final --robustness results/robustness
+python scripts/make_report_figures.py --results results/final --robustness results/robustness --copy-to report --strict
 ```
-
-then copy `results/final/figures/{gap_vis3,speed_oschersleben_vis3}.png`, `results/final/tables/terminals_vis3.tex` and `results/robustness/tables/{mc_all_tracks,stress}.tex` here.
 
 `video_plan.md` is the 5-minute video timeline (slides and replay scenes).
