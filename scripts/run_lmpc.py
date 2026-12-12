@@ -64,7 +64,7 @@ def main():
     def on_lap(k, t):  # k laps completed at time t
         if a.rain_lap and k + 1 == a.rain_lap:
             t_rain["t"] = t
-            fric.rain.t_start = t - 3.0  # rain fully developed as the lap starts
+            fric.rain.t_start = t - 3.0  # rain almost fully developed as the lap starts, complete before the car reaches it
             print(f"--- rain on from lap {a.rain_lap} (t = {t:.2f} s)")
 
     res = run(track, fric, FrictionBelief(a.level, d_vis=a.vis), scfg, on_lap=on_lap)

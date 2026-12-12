@@ -16,7 +16,7 @@ python -m pytest -q                                   # 44 tests, ~40 s
 python scripts/run_demo.py --level map --terminal profile --vis 3 --rain      # dynamic model, braking-rain scenario
 python scripts/run_demo.py --model kin --scenario baseline --rain             # the original kinematic setup
 python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4                     # 36 runs -> results/sweep_*.png/.csv
-python scripts/run_sweep.py --rain --vis 0 --terminals none profile --jobs 4  # tires only, no preview (8 runs)
+python scripts/run_sweep.py --rain --vis 0 --terminals none profile --jobs 4 --tag _vis0  # tires only, no preview (8 runs)
 python scripts/run_lmpc.py --laps 8                                           # LMPC learning curve (dry)
 python scripts/run_lmpc.py --laps 8 --rain-lap 5 [--filter] [--with-nmpc]     # LMPC when rain arrives (+ NMPC on the same laps)
 python scripts/replay.py results/run_<...>.npz --lap 2                        # animate a saved run (MP4/GIF)
@@ -97,6 +97,8 @@ In the Gym, μ only scales the linear cornering stiffness, and acceleration is c
 
 $$\min \sum_{k=0}^{N-1} \frac{\Delta s\,(1-\kappa_k e_{y,k})}{v_k\cos e_{\psi,k}} + \sum_k \|\Delta u_k\|_R^2$$
 
+(kinematic form; for the default dynamic model see Exact formulation below.)
+
 This follows the style of Kloeser et al. 2020. MPCC (contouring control) is the other standard option.
 
 For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ − v_y sin e_ψ)/(1 − κ e_y).
@@ -109,7 +111,7 @@ For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ �
 - Friction, normalized: kinematic (a/μ_k g)² + (a_y/μ_k g)² ≤ 1 with a_y = v² tan δ / L; dynamic (a/(c_μ μ_k g))² ≤ 0.98 per axle, with the lateral share built into the tire law.
 - Track bounds, slip angles and the terminal constraint are soft (slack variables with large penalties); the friction limit (dynamic model; soft for `--model kin`), input limits and state bounds are hard. The exact problem is written out under "Exact formulation and guarantees" below.
 
-**Terminal options** (`NMPCConfig.terminal`):
+**Terminal options** (`DynNMPCConfig.terminal`; `NMPCConfig.terminal` for the kinematic model):
 
 | Option | Constraint | Notes |
 |---|---|---|
@@ -118,7 +120,7 @@ For the dynamic model the denominator is the progress rate ṡ = (v_x cos e_ψ �
 | `profile` | v_N ≤ v_safe(s_N) | v_safe comes from a backward pass over the next 40 m of known geometry, with braking friction μ_b set by the information level. Under A1–A5 below it keeps the NMPC nominally recursively feasible; a safety argument would also need S (belief ≤ truth). |
 | `lmpc` | terminal state in the convex hull of stored states near s_N from previous laps, terminal cost Q = recorded time to cover the next 30 m | Rosolia & Borrelli; `run_lmpc.py`. The first laps are driven with `profile` to fill the safe set. |
 
-**Visibility as a preview range.** Within it, every level knows the true μ, as if a road-surface sensor (for example a camera classifying wet and dry asphalt) measured it, and fog shortens that range. Beyond it, each level uses its belief. At 0 m a level knows only the friction under its tires and uses its belief over the whole 15 m horizon. The perfect estimate inside the range is an idealization; a noisy sensor is a possible robustness check.
+**Visibility as a preview range.** Within it, every level knows the true μ, as if a road-surface sensor (for example a camera classifying wet and dry asphalt) measured it, and fog shortens that range. Beyond it, each level uses its belief. At 0 m a level knows only the friction under its tires and uses its belief over the whole 15 m horizon. The perfect estimate inside the range is an idealization; a biased sensor is tested in the stress runs (`seen_bias`). Onboard brakes with max(μ, 0.4) within the range.
 
 **Information levels** (beyond the visible range):
 
@@ -289,7 +291,7 @@ All metrics except the lap times are taken over the whole run, standing start in
 
 ## Known issues / modelling choices (read before trusting numbers)
 
-1. **Kinematic model needs `mu_scale = 0.75`; the dynamic model runs at 0.95.** The kinematic MPC can't see slip build-up or steering lag. At 0.85–0.9 of the believed friction, the plant saturates and spins in the wet hairpin. At 0.75 every lap is clean. This is model mismatch, not a tuning detail. Ways to address it:
+1. **Kinematic model needs `mu_scale = 0.75`; the dynamic model runs at 0.95.** The kinematic MPC can't see slip build-up or steering lag. At 0.85–0.9 of the believed friction, the plant saturates and spins in the wet hairpin. At 0.75 every lap was clean in the pre-freeze baseline scenario; with the final braking rain it still has exit steps on the synthetic track (19 oracle, 11 onboard) and does not finish Oschersleben. This is model mismatch, not a tuning detail. Ways to address it:
    - a dynamic-bicycle MPC model;
    - delay and steering-lag compensation;
    - reporting the margin needed as a result.
@@ -519,9 +521,9 @@ python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4 --track ../f1tenth_rac
 
 - **The oracle never needs a terminal set.** It finishes every track at every visibility with no exits, with or without the speed-profile set. The earlier finding that "without a terminal set even the oracle crashes on Oschersleben" came from a steering instability, fixed in 9f523c9, not from the short horizon.
 - **The dry-map prior is what crashes, and the speed-profile set does not prevent it.** At 3 m the map level fails to finish on Oschersleben, Montreal, Spielberg and Zandvoort, with or without the set, because the set is built from the same dry-map friction.
-- **Stop-within-sight is the only formulation with which the map level finishes every track** (with a few exits at 8 m on Spielberg and IMS), but it costs 1.6–2.3× the lap time at 3 m.
+- **Stop-within-sight is the only formulation with which the map level finishes every track** (with a few exits at 8 m on Spielberg and IMS), but at 3 m it costs 1.6–1.7× the god's-eye lap for the map on the real tracks (onboard up to 2.3×).
 - **A conservative floor gets most of the oracle's value.** Onboard-only finishes every track with no exits, within about 0.3 s of the oracle (speed-profile and no terminal set).
-- **Calibrated uncertainty is not enough when its mean is biased.** prob (a Gaussian around the map), with the speed-profile set, leaves the track on Montreal at every visibility and DNFs on Oschersleben (3 m) and Zandvoort (8 m).
+- **Calibrated uncertainty is not enough when its mean is biased.** prob (a Gaussian around the map), with the speed-profile set, has track exits on Montreal at every visibility (DNF at 0 m) and DNFs on Oschersleben (3 m) and Zandvoort (8 m).
 - **IMS shows no information effect at all.** Its rain zone is too short to matter; this is a scenario limitation, not a result.
 
 **Controller robustness fixes found on this track** (they also apply to the synthetic results):
@@ -546,9 +548,9 @@ With `--vis 0`, every level knows only the friction under its tires and uses its
 | Spielberg (36.32) | 36.85 / 37.24 | 37.48 / 37.74 | DNF / DNF | DNF / 42.92 (4×) |
 | Zandvoort (40.82) | 41.56 / 41.71 | 41.69 / 41.75 | DNF / DNF | DNF / DNF |
 
-- **Without preview, the conservative floor is the only belief that survives.** Onboard finishes all six tracks, at most about 0.9 s behind the oracle (and slightly ahead of it on IMS, and on Montreal without a terminal set). On Oschersleben it runs wide a few times (largest lateral error 1.27 m vs 0.91 m for the oracle).
+- **Without preview, the conservative floor is the only belief that survives.** Onboard finishes all six tracks, at most about 0.9 s behind the oracle (and slightly ahead of it on IMS, and on Montreal without a terminal set). On Oschersleben it runs wide a few times (largest lateral error 1.25–1.27 m vs 0.91 m for the oracle).
 - **The dry-map prior crashes on every track** where the rain matters (all but IMS).
-- **Prob fails at 0 m although it finished at 3 m.** Its Gaussian is centred on the dry map and its σ starts small at the car, so just ahead it still believes the road is nearly dry; a 3 m preview covered that gap.  A dry/wet mixture prior in the stages did not fix it (both 0 m trials left the track; see Final results).
+- **Prob fails on four of six tracks at 0 m, although it finished five at 3 m.** Its Gaussian is centred on the dry map and its σ starts small at the car, so just ahead it still believes the road is nearly dry; a 3 m preview covered that gap.  A dry/wet mixture prior in the stages did not fix it (both 0 m trials left the track; see Final results).
 - **The terminal set changes little**, as in the tables above.
 
 ## Model mismatch: kinematic vs dynamic NMPC (Dec 6, second machine)

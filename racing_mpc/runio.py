@@ -19,7 +19,7 @@ def _git_hash():
     """Commit of the code that produced a run (None outside a git checkout)."""
     import subprocess
     try:
-        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+        return subprocess.run(["git", "describe", "--always", "--dirty"], capture_output=True, text=True,
                               timeout=5, cwd=os.path.dirname(os.path.abspath(__file__))).stdout.strip() or None
     except Exception:  # no git or not a checkout: the run is still saved
         return None

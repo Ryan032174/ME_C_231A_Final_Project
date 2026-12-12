@@ -257,7 +257,7 @@ def mismatch_table(res, tables):
                 r[tr] = x["cellv"].iloc[0] if len(x) else "--"
             rows.append(r)
     tex_table(pd.DataFrame(rows), os.path.join(tables, "mismatch.tex"),
-              "Model mismatch at 3 m visibility with rain, speed-profile set: flying lap [s], exit steps in brackets. "
+              "Model mismatch at 3 m visibility with rain, speed-profile set: flying lap [s], exit steps over both laps in brackets. "
               "Tire and mass rows change the plant and the NMPC keeps its nominal model; the delay row adds an "
               "uncompensated one-period actuation delay; the kinematic rows replace the NMPC's model "
               "(using 75\\% of the believed friction).", "tab:mismatch", wide=False)
@@ -304,7 +304,7 @@ def terminal_table(d, vis, path):
                 r[lv] = cell(x.iloc[0]) if len(x) else "--"
             rows.append(r)
     tex_table(pd.DataFrame(rows), path,
-              f"Flying lap [s] (exit steps in brackets; DNF: did not finish) with the speed-profile set and with no "
+              f"Flying lap [s] (exit steps over both laps in brackets; DNF: did not finish) with the speed-profile set and with no "
               f"terminal set, {vis_txt(vis).replace(' m', '~m')} visibility; god's-eye lap in brackets under the track. "
               f"Stop within sight is in the text.",
               f"tab:terminals-{vis_txt(vis).replace(' m', '')}", wide=False)
@@ -430,7 +430,7 @@ def robustness_tables(rob, final="results/final"):
             rows.append(r)
         tex_table(pd.DataFrame(rows), os.path.join(tables, "sensitivity.tex"),
                   "Sensitivity to the hand-picked controller settings, one change at a time, 3 m visibility, rain, "
-                  "speed-profile set: flying lap [s], exit steps in brackets.", "tab:sensitivity", wide=True)
+                  "speed-profile set: flying lap [s], exit steps over both laps in brackets.", "tab:sensitivity", wide=True)
 
     # R3: delay
     frames = [pd.read_csv(p) for p in sorted(glob.glob(os.path.join(rob, "delay", "mismatch_*.csv")))]
@@ -450,7 +450,7 @@ def robustness_tables(rob, final="results/final"):
                 rows.append(r)
         tex_table(pd.DataFrame(rows), os.path.join(tables, "delay.tex"),
                   "Actuation delay with and without compensation (the NMPC solves from the state predicted through "
-                  "the queued commands): flying lap [s], exit steps in brackets.", "tab:delay", wide=False)
+                  "the queued commands): flying lap [s], exit steps over both laps in brackets.", "tab:delay", wide=False)
 
     # R4: timing without contention
     frames = [pd.read_csv(p).assign(track=os.path.basename(p)) for p in glob.glob(os.path.join(rob, "timing", "sweep_*.csv"))]
@@ -484,7 +484,7 @@ def robustness_tables(rob, final="results/final"):
             rows.append(r)
         tex_table(pd.DataFrame(rows), os.path.join(tables, "stress.tex"),
                   "Stress tests at 3~m visibility with rain and the speed-profile set (Syn.: synthetic, Osch.: "
-                  "Oschersleben): flying lap [s], exit steps in brackets. Rain below 0.4 is below the braking floor; the "
+                  "Oschersleben): flying lap [s], exit steps over both laps in brackets. Rain below 0.4 is below the braking floor; the "
                   "sensor rows overstate the friction measured within sight; delays are whole 50~ms control periods; compensated-delay rows from the second machine (Dec 11), whose undelayed laps are Syn. 9.71/9.64 and Osch. 29.56/29.80~s (oracle/onboard).",
                   "tab:stress", wide=True)
     print(tables)
@@ -531,7 +531,7 @@ def main():
         for term in ("profile", "none", "stop"):
             for vis in (0.0, 3.0, 8.0, 1e9):
                 lap_table(d, term, vis, os.path.join(tables, f"laps_{term}_vis{vis_txt(vis).replace(' m', '')}.tex"),
-                          f"Flying lap [s] (exit steps in brackets), terminal set {term}, {vis_txt(vis)} visibility.",
+                          f"Flying lap [s] (exit steps over both laps in brackets), terminal set {term}, {vis_txt(vis)} visibility.",
                           f"tab:laps-{term}-{vis_txt(vis).replace(' m', '')}")
     mc_table(a.results, tables)
     mismatch_table(a.results, tables)
