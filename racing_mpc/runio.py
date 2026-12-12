@@ -6,6 +6,7 @@ and the MPC's predicted trajectory at every step (already converted to x, y).
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict
 
 import numpy as np
@@ -14,7 +15,20 @@ from .friction import FrictionField, Patch, RainFront
 from .track import Track
 
 
-def save_run(path, res, track: Track, fric: FrictionField, d_vis: float, ds: float, title: str = ""):
+def _git_hash():
+    """Commit of the code that produced a run (None outside a git checkout)."""
+    import subprocess
+    try:
+        return subprocess.run(["git", "describe", "--always", "--dirty"], capture_output=True, text=True,
+                              timeout=5, cwd=os.path.dirname(os.path.abspath(__file__))).stdout.strip() or None
+    except Exception:  # no git or not a checkout: the run is still saved
+        return None
+
+
+def save_run(path, res, track: Track, fric: FrictionField, d_vis: float, ds: float, title: str = "",
+             config: dict | None = None):
+    """config: settings that produced the run (level, terminal, model, NMPC config, belief, ...), stored in meta
+    together with the git commit and the library versions."""
     log = res["log"]
     n = len(log["t"])
     preds = res["pred"][:n]
@@ -31,6 +45,8 @@ def save_run(path, res, track: Track, fric: FrictionField, d_vis: float, ds: flo
     meta = dict(title=title, d_vis=float(d_vis), ds=float(ds), track=track.name,
                 lap_times=[float(x) for x in res["lap_times"]], dnf_reason=res.get("dnf_reason"),
                 fric=fric_d)
+    import casadi
+    meta["config"] = dict(config or {}, git=_git_hash(), numpy=np.__version__, casadi=casadi.__version__)
     arrays = {f"log_{k}": np.asarray(v) for k, v in log.items() if np.asarray(v).dtype != object}
     np.savez_compressed(path, meta=json.dumps(meta, default=float), pred_xy=pred_xy,
                         track_s=track.s, track_x=track.x, track_y=track.y, track_L=track.L,

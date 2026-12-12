@@ -8,6 +8,7 @@ Writes  <results>/figures/*.png and <results>/tables/*.tex (booktabs). Missing i
 Every figure has a table with the same numbers, so the colors never carry information alone.
 """
 import argparse
+import sys
 import glob
 import json
 import os
@@ -36,7 +37,7 @@ def load_sweeps(res):
     frames = []
     for p in sorted(glob.glob(os.path.join(res, "sweep_*.csv"))):
         name = os.path.basename(p)[len("sweep_"):-4]
-        m = re.match(r"(?:(\w+?)_)?dyn_braking_rain_rain(_vis0)?$", name)
+        m = re.match(r"(?:(\w+?)_)?dyn_braking_rain_rain(_vis0|_vis)?$", name)
         if not m:
             continue
         d = pd.read_csv(p)
@@ -108,6 +109,8 @@ def mc_laps(dirs, track, vis):
     tag = f"vis{vis:g}" if track == "synthetic" else f"{track}_vis{vis:g}"
     for root in dirs:
         p = os.path.join(root, f"mc_{tag}", "trials.csv")
+        p10 = os.path.join(root, "mc10", f"mc_{track}_vis{vis:g}", "trials.csv")  # overnight run, 10 placements
+        p = p10 if os.path.exists(p10) else p
         if os.path.exists(p):
             t = pd.read_csv(p)
             t = t[t["finished"].astype(bool)]
@@ -134,13 +137,14 @@ def fig_gap(d, vis, path, mc_dirs=()):
                 continue
             bench = float(x["bench_lap_time"].iloc[0])
             if x["finished"].iloc[0]:
+                exits = x["n_track_exit"].iloc[0] > 0  # finished with exit steps: lighter bar and a star
                 ax.bar(xpos, x["gap"].iloc[0], w * 0.9, color=COLORS[lv], hatch=HATCH[lv], edgecolor="white",
-                       linewidth=0, label=lv if i == 0 else None)
-                tops.append(x["gap"].iloc[0])
+                       linewidth=0, alpha=0.4 if exits else 1.0)
+                if exits:
+                    ax.text(xpos, max(x["gap"].iloc[0], 0) + 0.03, "*", ha="center", va="bottom", fontsize=8, color=INK)
+                tops.append(x["gap"].iloc[0] + (0.15 if exits else 0))
             else:
                 ax.plot(xpos, 0, marker="x", color=INK, markersize=5, markeredgewidth=1.4, linestyle="none")
-                if i == 0:
-                    ax.bar(np.nan, np.nan, color=COLORS[lv], hatch=HATCH[lv], edgecolor="white", label=lv)
             laps = mc_laps(mc_dirs, tr, vis).get(lv, np.array([]))
             if laps.size:
                 lo, hi = laps.min() - bench, laps.max() - bench
@@ -149,14 +153,16 @@ def fig_gap(d, vis, path, mc_dirs=()):
                     ax.plot([xpos - w * 0.3, xpos + w * 0.3], [lo, lo], color=INK, linewidth=0.9)
                 tops.append(hi)
                 lows.append(lo)
-    ax.set_xticks(range(len(tracks)), [SHORT.get(t, t) for t in tracks], fontsize=7, rotation=25)
-    ax.tick_params(axis="y", labelsize=7)
+    for lv in LEVELS:  # legend handles in the normal (no-exit) style
+        ax.bar(np.nan, np.nan, color=COLORS[lv], hatch=HATCH[lv], edgecolor="white", linewidth=0, label=lv)
+    ax.set_xticks(range(len(tracks)), [SHORT.get(t, t) for t in tracks], fontsize=8, rotation=25)
+    ax.tick_params(axis="y", labelsize=8)
     ax.set_ylabel("lap − god's-eye [s]", color=INK, fontsize=8)
     top = max(tops) if tops else 1.0
     ax.set_ylim(min(lows) - 0.12, top * 1.1)
     ax.axhline(0, color=INK2, linewidth=0.8)
     style(ax)
-    fig.legend(loc="outside lower center", ncol=4, frameon=False, fontsize=7, handlelength=1.4, columnspacing=0.8)
+    fig.legend(loc="outside lower center", ncol=4, frameon=False, fontsize=8, handlelength=1.4, columnspacing=0.8)
     fig.savefig(path, dpi=250)
     plt.close(fig)
     print(path)
@@ -253,7 +259,7 @@ def mismatch_table(res, tables):
                 r[tr] = x["cellv"].iloc[0] if len(x) else "--"
             rows.append(r)
     tex_table(pd.DataFrame(rows), os.path.join(tables, "mismatch.tex"),
-              "Model mismatch at 3 m visibility with rain, speed-profile set: flying lap [s], exit steps in brackets. "
+              "Model mismatch at 3 m visibility with rain, speed-profile set: flying lap [s], exit steps over both laps in brackets. "
               "Tire and mass rows change the plant and the NMPC keeps its nominal model; the delay row adds an "
               "uncompensated one-period actuation delay; the kinematic rows replace the NMPC's model "
               "(using 75\\% of the believed friction).", "tab:mismatch", wide=False)
@@ -289,17 +295,20 @@ def terminal_table(d, vis, path):
         return
     rows = []
     for tr in [t for t in TRACK_ORDER if t in set(sel["track"])]:
-        for term in ("profile", "none", "stop"):
+        for term in ("profile", "none"):
             s = sel[(sel["track"] == tr) & (sel["terminal"] == term)]
             if s.empty:
                 continue
-            r = {"Track": tr, "Terminal": term}
+            # track name on the first row, its god's-eye lap under it (keeps the column narrow)
+            r = {"Track": SHORT.get(tr, tr) if term == "profile" else f"({float(s['bench_lap_time'].iloc[0]):.2f})", "Terminal": term}
             for lv in LEVELS:
                 x = s[s["level"] == lv]
                 r[lv] = cell(x.iloc[0]) if len(x) else "--"
             rows.append(r)
     tex_table(pd.DataFrame(rows), path,
-              f"Flying lap [s] (exit steps in brackets) for each terminal set, {vis_txt(vis)} visibility.",
+              f"Flying lap [s] (exit steps over both laps in brackets; DNF: did not finish) with the speed-profile set and with no "
+              f"terminal set, {vis_txt(vis).replace(' m', '~m')} visibility; god's-eye lap in brackets under the track. "
+              f"Stop within sight is in the text.",
               f"tab:terminals-{vis_txt(vis).replace(' m', '')}", wide=False)
 
 
@@ -344,6 +353,7 @@ def fig_speed(res, path, track="Oschersleben", vis="3m"):
     runs = {lv: os.path.join(res, "runs", f"run_{track}_dyn_{lv}_profile_vis{vis}_rain.npz") for lv in ("oracle", "map", "onboard")}
     runs = {k: v for k, v in runs.items() if os.path.exists(v)}
     if not runs:
+        print(f"skip {path}: no run files in {os.path.join(res, 'runs')} (rerun with --save-runs)")
         return
     fig, ax = plt.subplots(figsize=(3.5, 2.3), layout="constrained")
     for lv, p in runs.items():
@@ -356,10 +366,14 @@ def fig_speed(res, path, track="Oschersleben", vis="3m"):
         ax.plot(s[lap2] % L, v[lap2], color=COLORS[lv], linewidth=1.6, label=lv, linestyle=LINES[lv])
         if not (s >= L).any():  # left the track on the first lap: mark where
             ax.plot(s[-1] % L, v[-1], marker="x", color=INK, markersize=6, markeredgewidth=1.5)
-        if lv == "oracle":
-            wet = (mu < 0.7) & lap2
-            for x in (s[wet] % L):
-                ax.axvspan(x - 0.2, x + 0.2, color="#9cc3ee", alpha=0.45, linewidth=0)
+        if lv == "oracle":  # shade friction below 0.7 as merged spans along the lap
+            grid = np.linspace(0.0, L, 2000)
+            fric_s, fric_mu = s[lap2] % L, mu[lap2]
+            order = np.argsort(fric_s)
+            low = np.interp(grid, fric_s[order], fric_mu[order]) < 0.7
+            edges = np.flatnonzero(np.diff(np.r_[0, low.astype(int), 0]))
+            for a0, a1 in zip(edges[::2], edges[1::2]):
+                ax.axvspan(grid[a0], grid[min(a1, len(grid) - 1)], color="#9cc3ee", alpha=0.45, linewidth=0)
     ax.set_xlabel("arc length on the lap [m]", color=INK, fontsize=8)
     ax.set_ylabel("speed [m/s]", color=INK, fontsize=8)
     ax.tick_params(labelsize=7)
@@ -400,8 +414,7 @@ def robustness_tables(rob, final="results/final"):
         df["o"] = df["Track"].map({t: i for i, t in enumerate(TRACK_ORDER)})
         df = df.sort_values(["o", "Vis."], ascending=[True, False]).drop(columns="o").drop_duplicates()
         tex_table(df, os.path.join(tables, "mc_all_tracks.tex"),
-                  "Paired rain placements on every track (5 per level, speed-profile set; synthetic and Oschersleben "
-                  "from the final rerun): finished, placements with a track exit, mean flying lap [s] of the finishers.", "tab:mc-all", wide=True)
+                  "Paired rain placements on every track (5 per level, speed-profile set): finished, placements with a track exit, mean flying lap [s] of the finishers.", "tab:mc-all", wide=True)
 
     # R2: sensitivity
     frames = [pd.read_csv(p) for p in sorted(glob.glob(os.path.join(rob, "sensitivity_*.csv")))]
@@ -419,7 +432,7 @@ def robustness_tables(rob, final="results/final"):
             rows.append(r)
         tex_table(pd.DataFrame(rows), os.path.join(tables, "sensitivity.tex"),
                   "Sensitivity to the hand-picked controller settings, one change at a time, 3 m visibility, rain, "
-                  "speed-profile set: flying lap [s], exit steps in brackets.", "tab:sensitivity", wide=True)
+                  "speed-profile set: flying lap [s], exit steps over both laps in brackets.", "tab:sensitivity", wide=True)
 
     # R3: delay
     frames = [pd.read_csv(p) for p in sorted(glob.glob(os.path.join(rob, "delay", "mismatch_*.csv")))]
@@ -439,7 +452,7 @@ def robustness_tables(rob, final="results/final"):
                 rows.append(r)
         tex_table(pd.DataFrame(rows), os.path.join(tables, "delay.tex"),
                   "Actuation delay with and without compensation (the NMPC solves from the state predicted through "
-                  "the queued commands): flying lap [s], exit steps in brackets.", "tab:delay", wide=False)
+                  "the queued commands): flying lap [s], exit steps over both laps in brackets.", "tab:delay", wide=False)
 
     # R4: timing without contention
     frames = [pd.read_csv(p).assign(track=os.path.basename(p)) for p in glob.glob(os.path.join(rob, "timing", "sweep_*.csv"))]
@@ -457,9 +470,9 @@ def robustness_tables(rob, final="results/final"):
         d = d[~((d["case"] == "nominal"))]  # 'base' row of the stress run is the same configuration
         d["c"] = [cellv(f, l, e) for f, l, e in zip(d["finished"], d["lap_time"], d["n_track_exit"])]
         names = {"base": "none", "rain_0.35": "rain $\\mu$ 0.35", "rain_0.30": "rain $\\mu$ 0.30",
-                 "bias_1.15": "sensor +15%", "bias_1.30": "sensor +30%",
+                 "bias_1.15": "sensor +15%",
                  "onboard_floor": "onboard: floor beyond sight", "onboard_floor_bias_1.15": "same, sensor +15%",
-                 "prob_mean": "prob: mean in the stages", "delay": "50 ms delay",
+                 "prob_mean": "prob: mixture mean in stages", "delay": "50 ms delay",
                  "delay_comp": "50 ms delay, compensated", "delay2_comp": "100 ms delay, compensated",
                  "delay3_comp": "150 ms delay, compensated"}
         tracks = [t for t in TRACK_ORDER if t in set(d["track"])]
@@ -472,9 +485,112 @@ def robustness_tables(rob, final="results/final"):
                     r[f"{'Syn.' if tr == 'synthetic' else tr[:4] + '.'} {lv}"] = x["c"].iloc[0] if len(x) else "--"
             rows.append(r)
         tex_table(pd.DataFrame(rows), os.path.join(tables, "stress.tex"),
-                  "Stress tests at 3 m visibility with rain and the speed-profile set: flying lap [s], exit steps in "
-                  "brackets. Rain below 0.4 is below the braking floor; the sensor rows overstate the friction measured "
-                  "within sight; delays are whole 50 ms control periods.", "tab:stress", wide=True)
+                  "Stress tests at 3~m visibility with rain and the speed-profile set (Syn.: synthetic, Osch.: "
+                  "Oschersleben): flying lap [s], exit steps over both laps in brackets. Rain below 0.4 is below the braking floor; the "
+                  "sensor rows overstate the friction measured within sight; delays are whole 50~ms control periods; compensated-delay rows from the second machine (Dec 11), whose undelayed laps are Syn. 9.71/9.64 and Osch. 29.56/29.80~s (oracle/onboard).",
+                  "tab:stress", wide=True)
+    print(tables)
+
+
+def fig_visibility(final, ov, path):
+    """Tracks finished (top) and finished without a track exit (bottom), of six, against visibility:
+    grid runs with rain and the speed-profile set (0/3/8 m/full from the final run, 1/2/5/15 m overnight)."""
+    import matplotlib.pyplot as plt
+    frames = [x for x in (load_sweeps(final), load_sweeps(os.path.join(ov, "vis"))) if x is not None]
+    if len(frames) < 2:
+        return
+    d = pd.concat(frames, ignore_index=True)
+    d = d[d["terminal"] == "profile"]
+    vis = sorted(set(d["d_vis"]))
+    pos = {v: k for k, v in enumerate(vis)}
+    fig, axes = plt.subplots(2, 1, figsize=(3.5, 2.9), layout="constrained", sharex=True)
+    for ax, clean, lab in ((axes[0], False, "tracks finished"), (axes[1], True, "finished, no exit")):
+        for k, lv in enumerate(LEVELS):
+            s = d[d["level"] == lv]
+            y = [int((s[np.isclose(s["d_vis"], v)]["finished"].astype(bool)
+                      & ((s[np.isclose(s["d_vis"], v)]["n_track_exit"] == 0) | (not clean))).sum()) for v in vis]
+            ax.plot([pos[v] + (k - 1.5) * 0.06 for v in vis], y, marker=MARKERS[lv], color=COLORS[lv], linewidth=1.6,
+                    markersize=4.5, label=lv)
+        ax.set_ylim(-0.3, 6.4)
+        ax.set_yticks(range(0, 7, 2))
+        ax.set_ylabel(lab, color=INK, fontsize=8)
+        ax.tick_params(labelsize=8)
+        style(ax)
+    axes[1].set_xticks(range(len(vis)), [vis_txt(v).replace(" m", "") for v in vis])
+    axes[1].set_xlabel("visibility [m]", color=INK, fontsize=8)
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="outside lower center", ncol=4, frameon=False, fontsize=8,
+               handlelength=1.6, columnspacing=0.9)
+    fig.savefig(path, dpi=250)
+    plt.close(fig)
+    print(path)
+
+
+def robustness_summary(final, rob, ov):
+    """Six-track tables from the final, robustness and overnight runs, written to <ov>/tables:
+    mc_all_tracks.tex (10 paired rain placements) and robustness.tex (stress, mismatch and delay, counted per track)."""
+    tables = os.path.join(ov, "tables")
+    os.makedirs(tables, exist_ok=True)
+    rows = []
+    for tr in TRACK_ORDER:
+        for vis in (3, 0):
+            p = os.path.join(ov, "mc10", f"mc_{tr}_vis{vis}", "summary.csv")
+            if not os.path.exists(p):
+                continue
+            x = pd.read_csv(p).set_index("level")
+            r = {"Track": SHORT.get(tr, tr), "Vis.": f"{vis} m"}
+            for lv in LEVELS:
+                if lv in x.index:
+                    y = x.loc[lv]
+                    lap = f"{y.mean_finished_flying_lap_s:.2f}" if np.isfinite(y.mean_finished_flying_lap_s) else "--"
+                    r[lv] = f"{int(y.finishes)}/{int(y.trials)}, {int(y.track_exit_trials)}, {lap}"
+            rows.append(r)
+    if rows:
+        tex_table(pd.DataFrame(rows), os.path.join(tables, "mc_all_tracks.tex"),
+                  "Paired rain placements (10 per track and level, speed-profile set): finished, placements with a "
+                  "track exit, mean flying lap [s] of the finishers.", "tab:mc-all", wide=True)
+
+    def read(pattern, case_ok=None):
+        fr = [pd.read_csv(f) for f in sorted(glob.glob(pattern))]
+        d = pd.concat(fr, ignore_index=True) if fr else pd.DataFrame()
+        return d if case_ok is None or d.empty else d[d["case"].map(case_ok)]
+    two = ("synthetic", "Oschersleben")
+    stress = pd.concat([read(os.path.join(rob, f"stress_{t}.csv"), lambda c: c != "delay3_comp") for t in two]
+                       + [read(os.path.join(ov, "stress", "stress_*.csv"), lambda c: c != "delay3_comp")], ignore_index=True)
+    mism = pd.concat([read(os.path.join(final, "mismatch", f"mismatch_{t}.csv"),
+                           lambda c: c in ("tire_soft", "tire_stiff", "mass", "kin_model")) for t in two]
+                     + [read(os.path.join(ov, "mismatch", "mismatch_*.csv"),
+                             lambda c: c in ("tire_soft", "tire_stiff", "mass", "kin_model"))], ignore_index=True)
+    delay = pd.concat([read(os.path.join(ov, "delay", "mismatch_*.csv"), lambda c: c != "nominal"),
+                       read(os.path.join(ov, "delay3", "stress_*.csv")),
+                       read(os.path.join(ov, "stress", "stress_*.csv"), lambda c: c == "delay3_comp")], ignore_index=True)
+    allr = pd.concat([stress, mism, delay], ignore_index=True)
+    if allr.empty:
+        return
+    names = [("base", "none"), ("rain_0.35", "rain $\\mu$ 0.35"), ("rain_0.30", "rain $\\mu$ 0.30"),
+             ("bias_1.15", "sensor +15%"), ("bias_1.30", "sensor +30%"),
+             ("onboard_floor", "onboard: floor beyond sight"), ("onboard_floor_bias_1.15", "same, sensor +15%"),
+             ("prob_mean", "prob: mixture mean in stages"), ("tire_soft", "tires 15% softer"),
+             ("tire_stiff", "tires 15% stiffer"), ("mass", "mass +10%"), ("kin_model", "kinematic NMPC"),
+             ("delay", "50 ms delay"), ("delay_comp", "50 ms delay, compensated"),
+             ("delay2_comp", "100 ms delay, compensated"), ("delay3_comp", "150 ms delay, compensated")]
+    rows = []
+    for case, label in names:
+        r = {"Change": label}
+        for lv in ("oracle", "onboard", "prob"):
+            x = allr[(allr["case"] == case) & (allr["level"] == lv)]
+            if x.empty:
+                r[lv] = "--"
+                continue
+            fin = x["finished"].astype(bool)
+            ex = int((fin & (x["n_track_exit"] > 0)).sum())
+            r[lv] = f"{int(fin.sum())}/{len(x)}" + (f" ({ex})" if ex else "")
+        rows.append(r)
+    tex_table(pd.DataFrame(rows), os.path.join(tables, "robustness.tex"),
+              "Robustness on all six tracks, 3~m visibility with rain, speed-profile set: tracks finished, in brackets "
+              "those finished with a track exit. Rain below 0.4 is below the braking floor; the sensor rows overstate "
+              "the friction measured within sight; tire rows change the plant's Pacejka stiffness $B$; the kinematic "
+              "NMPC plans with 75\\% of the believed friction; delays are whole 50~ms control periods.",
+              "tab:robust", wide=False)
     print(tables)
 
 
@@ -482,22 +598,53 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--results", default="results/final")
     ap.add_argument("--robustness", default="results/robustness", help="output of scripts/robustness_rerun.ps1")
+    ap.add_argument("--overnight", default="results/overnight", help="output of overnight.ps1 (six-track robustness, "
+                    "10 Monte Carlo placements, visibility sweep)")
+    ap.add_argument("--copy-to", default=None, metavar="DIR",
+                    help="also copy the files the report includes into DIR/figures and DIR/tables (e.g. report)")
+    ap.add_argument("--strict", action="store_true", help="fail if any file the report includes was not written by this run")
     a = ap.parse_args()
     figs, tables = os.path.join(a.results, "figures"), os.path.join(a.results, "tables")
+    report_files = [os.path.join(figs, "gap_vis3.png"), os.path.join(a.overnight, "figures", "visibility.png"),
+                    os.path.join(tables, "terminals_vis3.tex"),
+                    os.path.join(a.overnight, "tables", "mc_all_tracks.tex"), os.path.join(a.overnight, "tables", "robustness.tex")]
+    if a.strict:  # every input the report's figures and tables are built from must be present
+        need = [os.path.join(a.results, f"sweep_{t}dyn_braking_rain_rain{v}.csv")
+                for t in ("", "IMS_", "Montreal_", "Oschersleben_", "Spielberg_", "Zandvoort_") for v in ("", "_vis0")]
+        need += [os.path.join(a.results, d, f) for d in ("mc_vis3", "mc_vis0", "mc_Oschersleben_vis3", "mc_Oschersleben_vis0")
+                 for f in ("summary.csv", "trials.csv")]
+        tracks6 = ("synthetic", "Oschersleben", "IMS", "Montreal", "Spielberg", "Zandvoort")
+        tracks4 = ("IMS", "Montreal", "Spielberg", "Zandvoort")
+        need += [os.path.join(a.overnight, "mc10", f"mc_{t}_vis{v}", f) for t in tracks6 for v in (3, 0)
+                 for f in ("summary.csv", "trials.csv")]
+        need += [os.path.join(a.robustness, f"stress_{t}.csv") for t in ("synthetic", "Oschersleben")]
+        need += [os.path.join(a.results, "mismatch", f"mismatch_{t}.csv") for t in ("synthetic", "Oschersleben")]
+        need += [os.path.join(a.overnight, d, f"{k}_{t}.csv") for t in tracks4
+                 for d, k in (("stress", "stress"), ("mismatch", "mismatch"))]
+        need += [os.path.join(a.overnight, "delay", f"mismatch_{t}.csv") for t in tracks6]
+        need += [os.path.join(a.overnight, "delay3", f"stress_{t}.csv") for t in ("synthetic", "Oschersleben")]
+        need += [os.path.join(a.overnight, "vis", f"sweep_{t}dyn_braking_rain_rain_vis.csv")
+                 for t in ("", "IMS_", "Montreal_", "Oschersleben_", "Spielberg_", "Zandvoort_")]
+        absent = [f for f in need if not os.path.exists(f)]
+        if absent:
+            sys.exit("missing inputs (--strict): " + ", ".join(absent))
+    for f in report_files:  # so that a stale copy can never pass as this run's output
+        if os.path.exists(f):
+            os.remove(f)
     os.makedirs(figs, exist_ok=True)
     os.makedirs(tables, exist_ok=True)
     d = load_sweeps(a.results)
     if d is not None:
         d.to_csv(os.path.join(tables, "all_runs.csv"), index=False)
         for vis in (3.0, 0.0):
-            fig_gap(d, vis, os.path.join(figs, f"gap_vis{vis:g}.png"), (a.results, a.robustness))
+            fig_gap(d, vis, os.path.join(figs, f"gap_vis{vis:g}.png"), (a.overnight, a.results, a.robustness))
         fig_vis(d, os.path.join(figs, "gap_vs_visibility.png"))
         terminal_table(d, 3.0, os.path.join(tables, "terminals_vis3.tex"))
         timing_table(d, os.path.join(tables, "timing.tex"))
         for term in ("profile", "none", "stop"):
             for vis in (0.0, 3.0, 8.0, 1e9):
                 lap_table(d, term, vis, os.path.join(tables, f"laps_{term}_vis{vis_txt(vis).replace(' m', '')}.tex"),
-                          f"Flying lap [s] (exit steps in brackets), terminal set {term}, {vis_txt(vis)} visibility.",
+                          f"Flying lap [s] (exit steps over both laps in brackets), terminal set {term}, {vis_txt(vis)} visibility.",
                           f"tab:laps-{term}-{vis_txt(vis).replace(' m', '')}")
     mc_table(a.results, tables)
     mismatch_table(a.results, tables)
@@ -506,6 +653,23 @@ def main():
     feasibility_summary(a.results, os.path.join(tables, "feasibility_summary.tex"))
     fig_speed(a.results, os.path.join(figs, "speed_oschersleben_vis3.png"))
     robustness_tables(a.robustness, a.results)
+    if os.path.isdir(a.overnight):
+        os.makedirs(os.path.join(a.overnight, "figures"), exist_ok=True)
+        fig_visibility(a.results, a.overnight, os.path.join(a.overnight, "figures", "visibility.png"))
+        robustness_summary(a.results, a.robustness, a.overnight)
+    missing = [f for f in report_files if not os.path.exists(f)]
+    if missing:
+        print("missing report inputs: " + ", ".join(missing))
+        if a.strict:
+            sys.exit(1)
+    if a.copy_to:
+        import shutil
+        for f in report_files:
+            if os.path.exists(f):
+                dest = os.path.join(a.copy_to, "figures" if f.endswith(".png") else "tables")
+                os.makedirs(dest, exist_ok=True)
+                shutil.copy2(f, dest)
+                print("copied", f, "->", dest)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,28 @@
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\caption{Robustness on all six tracks, 3~m visibility with rain, speed-profile set: tracks finished, in brackets those finished with a track exit. Rain below 0.4 is below the braking floor; the sensor rows overstate the friction measured within sight; tire rows change the plant's Pacejka stiffness $B$; the kinematic NMPC plans with 75\% of the believed friction; delays are whole 50~ms control periods.}
+\label{tab:robust}
+\begin{tabular}{llll}
+\toprule
+Change & oracle & onboard & prob \\
+\midrule
+none & 6/6 & 6/6 & 5/6 (2) \\
+rain $\mu$ 0.35 & 5/6 (1) & 5/6 (2) & 1/6 \\
+rain $\mu$ 0.30 & 6/6 (3) & 5/6 (3) & 1/6 \\
+sensor +15\% & 6/6 (2) & 5/6 (3) & 6/6 (3) \\
+sensor +30\% & 2/6 (2) & 0/6 & 1/6 \\
+onboard: floor beyond sight & -- & 6/6 & -- \\
+same, sensor +15\% & -- & 6/6 & -- \\
+prob: mixture mean in stages & -- & -- & 2/6 (1) \\
+tires 15\% softer & 6/6 & 6/6 & -- \\
+tires 15\% stiffer & 6/6 (1) & 6/6 (1) & -- \\
+mass +10\% & 6/6 & 6/6 (1) & -- \\
+kinematic NMPC & 4/6 (4) & 3/6 (3) & -- \\
+50 ms delay & 0/6 & 0/6 & -- \\
+50 ms delay, compensated & 6/6 & 6/6 (1) & -- \\
+100 ms delay, compensated & 6/6 & 6/6 (1) & -- \\
+150 ms delay, compensated & 6/6 & 6/6 (2) & -- \\
+\bottomrule
+\end{tabular}
+\end{table}

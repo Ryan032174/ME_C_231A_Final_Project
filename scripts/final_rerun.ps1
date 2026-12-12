@@ -53,12 +53,12 @@ foreach ($v in @(3, 0)) {
 # E3: plant-model mismatch (synthetic and Oschersleben)
 foreach ($t in @("", "Oschersleben")) {
     $name = if ($t) { $t } else { "synthetic" }
-    Step "$out\mismatch\mismatch_$name.csv" { python scripts/run_mismatch.py --jobs $Jobs --out "$out\mismatch" @(TrackArg $t) } "E3 mismatch $name"
+    Step "$out\mismatch\mismatch_$name.csv" { python scripts/run_mismatch.py --cases nominal tire_soft tire_stiff mass delay kin_model --jobs $Jobs --out "$out\mismatch" @(TrackArg $t) } "E3 mismatch $name"
 }
 
 # LMPC vs NMPC (synthetic, rain from lap 5): oracle at full visibility, onboard at 3 m
 Step "$out\lmpc_oracle\lmpc_oracle_laps8_rain5__nmpc.npz" { python scripts/run_lmpc.py --laps 8 --rain-lap 5 --level oracle --with-nmpc --out "$out\lmpc_oracle" } "LMPC oracle"
-Step "$out\lmpc_onboard_vis3\lmpc_onboard_laps8_rain5__nmpc.npz" { python scripts/run_lmpc.py --laps 8 --rain-lap 5 --level onboard --vis 3 --with-nmpc --out "$out\lmpc_onboard_vis3" } "LMPC onboard 3 m"
+Step "$out\lmpc_onboard_vis3\lmpc_onboard*_laps8_rain5__nmpc.npz" { python scripts/run_lmpc.py --laps 8 --rain-lap 5 --level onboard --vis 3 --with-nmpc --out "$out\lmpc_onboard_vis3" } "LMPC onboard 3 m"
 
 # Plant validation (Jad's checks)
 Step "$out\plant_validation\summary.csv" { python scripts/validate_plant.py --out-dir "$out\plant_validation" } "plant validation"
@@ -70,7 +70,9 @@ Get-ChildItem "$out\lmpc_*\lmpc_*.npz" | ForEach-Object {
 }
 
 # Feasibility statistics (grid + LMPC runs) and report figures (always regenerated: cheap)
-Step "$out\feasibility.csv" { python scripts/feasibility_check.py --results "$out\runs" --csv "$out\feasibility.csv" } "feasibility check"
+Write-Host "run   feasibility check"
+python scripts/feasibility_check.py --results "$out\runs" --csv "$out\feasibility.csv"
+if ($LASTEXITCODE -ne 0) { throw "failed: feasibility check" }
 Write-Host "run   report figures"
 python scripts/make_report_figures.py --results $out
 if ($LASTEXITCODE -ne 0) { throw "failed: report figures" }

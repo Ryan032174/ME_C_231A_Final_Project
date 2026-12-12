@@ -4,8 +4,8 @@
     python scripts/feasibility_check.py results/run_A.npz results/run_B.npz --tol 1e-3 --csv feas.csv
 
 A step counts when the logged slack exceeds --tol. Only steps whose solve succeeded are counted; failed
-solves are reported separately. A terminal count indicates that the solver used the terminal slack at
-that step; with an exact penalty, that means the hard-constrained problem had no solution there
+solves are reported separately (with the largest terminal slack of their last iterate). A terminal count indicates that the solver used the terminal slack at
+that step; if the penalty is exact (not verified), that means the hard-constrained problem had no solution there
 (see README, "Exact formulation and guarantees"). Runs come from run_demo.py, run_lmpc.py or
 run_sweep.py --save-runs.
 """
@@ -20,8 +20,8 @@ import sys
 import numpy as np
 
 RUN = re.compile(r"^run_(?P<track>.+?)_(?P<model>dyn|kin)_(?P<level>oracle|map|onboard|prob)_"
-                 r"(?P<term>none|profile|stop|lmpc)_vis(?P<vis>[0-9.e+-]+m|full)(?:_rain)?\.npz$")
-LMPC = re.compile(r"^lmpc_(?P<level>oracle|map|onboard|prob)_laps(?P<laps>\d+).*?(?P<nmpc>__nmpc)?\.npz$")
+                 r"(?P<term>none|profile|stop|lmpc)_vis(?P<vis>[0-9.e+-]+m|full)(?:_rain)?(?:_[A-Za-z0-9.]+)*\.npz$")
+LMPC = re.compile(r"^lmpc_(?P<level>oracle|map|onboard|prob)(?:_vis[0-9.e+-]+m)?_laps(?P<laps>\d+).*?(?P<nmpc>__nmpc)?\.npz$")
 
 
 def describe(path):
@@ -63,6 +63,7 @@ def check(path, tol):
                 steps=n, failed_solves=int(np.sum(~ok)), terminal_steps=int(np.sum(term_steps)),
                 terminal_slack_steps=int(np.sum(term_steps & (term_slack > tol))),
                 max_terminal_slack=float(term_slack[term_steps].max()) if term_steps.any() else 0.0,
+                max_terminal_slack_failed=float(term_slack[~ok].max()) if (~ok).any() else 0.0,
                 track_slack_steps=int(np.sum(ok & (sw > tol))),
                 slip_or_friction_slack_steps=int(np.sum(ok & (sf > tol))))
 
@@ -105,7 +106,8 @@ def main():
         print(f"  {model} {term:26s} runs: {len(sel):3d}   terminal slack used: {v} of {n} steps ({100 * v / max(n, 1):.2f}%)")
     left_out = sum(1 for r in rows if not r["finished"] or r["terminal"] == "none")
     print(f"Not in the totals: {left_out} run(s) that did not finish or have no terminal set, {skipped} skipped file(s).")
-    print("Notes: 'stop' has no constraint beyond the visibility limit (see README). The LMPC safe-set slack is the "
+    print("Notes: 'stop' caps nodes past the visibility limit at zero speed, which v >= 1 m/s makes infeasible,"
+          " so below 15 m visibility it always uses its slack (see README). The LMPC safe-set slack is the "
           "L-inf norm of the unscaled 6-state slack and has a quadratic-only penalty, so it is nonzero at most LMPC steps.")
     if a.csv:
         with open(a.csv, "w", newline="") as fh:

@@ -47,9 +47,9 @@ To change a file you don't own, tell its owner first (or ask them to make the ch
 
 `results/` is git-ignored: run whatever you like there.
 
-Only the frozen runs for the report go in `docs/figures/`, committed once by the person running them. Write down the exact command used to produce each figure.
+The report's frozen figures and tables go in `report/figures/` and `report/tables/` (copied by `make_report_figures.py --copy-to report`); `docs/figures/` holds only earlier provisional figures. Write down the exact command used to produce each figure.
 
-## 5. Controller freeze on Dec 4
+## 5. Controller freeze on Dec 8
 
 After the freeze, nothing that changes simulation results is merged without the whole team agreeing. Every fix so far has shifted the numbers. The report needs one consistent set.
 

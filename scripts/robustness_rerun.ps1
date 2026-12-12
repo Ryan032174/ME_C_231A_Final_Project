@@ -12,7 +12,6 @@ param([int]$Jobs = 8)
 $ErrorActionPreference = "Continue"   # native stderr must not abort; failures are caught via $LASTEXITCODE
 $out = "results\robustness"
 New-Item -ItemType Directory -Force -Path $out | Out-Null
-$real = @("Oschersleben", "IMS", "Montreal", "Spielberg", "Zandvoort")
 
 function TrackArg($t) { if ($t) { @("--track", "..\f1tenth_racetracks\$t\${t}_centerline.csv") } else { @() } }
 function Step($done, [scriptblock]$cmd, $label) {
