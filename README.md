@@ -169,7 +169,7 @@ subject to, for every node:
 
 | Constraint | Equation | Hard / soft |
 |---|---|---|
-| Initial state | $x_0 = $ measured state (speed clamped into $[v_{\min}, v_{\max}]$) | hard |
+| Initial state | $x_0 = $ measured state (speed clamped into $[v_{\min}, v_{\max}]$, $e_\psi$ clipped to $\pm1.15$) | hard |
 | Dynamics (trapezoidal in s) | $x_{k+1} = x_k + \frac{\Delta s}{2}\left(f(x_k,u_k)/\dot s_k + f(x_{k+1},u_k)/\dot s_{k+1}\right)$, with $\dot s = (v_x\cos e_\psi - v_y\sin e_\psi)/(1-\kappa e_y)$ | hard |
 | Friction, longitudinal share | $\left(a_k / (c_\mu \mu_k g)\right)^2 \le 0.98$; the lateral share is inside the tire law $F_y = \mu F_z\sqrt{1-(a/\mu g)^2}\,\sin(C\arctan B\alpha)$ | hard |
 | Slip angles below the tire peak | $\lvert\alpha_{f,k}\rvert,\ \lvert\alpha_{r,k}\rvert \le 0.8\,\alpha_{\text{peak}} + S_{\alpha,k}$ | soft, $w_\alpha = 10^4$ |
@@ -177,7 +177,7 @@ subject to, for every node:
 | Terminal set (below) | $v_{x,k}^2 \le \bar v_k^2 + S_{v,k}$ | soft, $w_v = 10^2$ |
 | Bounds | $1 \le v_x \le 10$ m/s, $\lvert e_\psi\rvert \le 1.2$, $\lvert\delta\rvert \le 0.419$, $-9.51 \le a \le 9.51$, $\lvert\dot\delta\rvert \le 3.2$ | hard |
 
-Weights: $r_a = 10^{-4}$, $r_{\dot\delta} = 0.01$. Solved with IPOPT (max 200 iterations, tol $10^{-4}$; `Solved_To_Acceptable_Level`, acceptable tol $10^{-3}$, also counts as success), warm-started from the shifted previous solution; a failed solve is retried once from a cold start, and if that also fails the previous plan is replayed. The slacks exist so that a solve never fails because a soft constraint can't be met; the run log records the largest slack of each kind at every step (`slack_term`, `slack_track`, `slack_fric`), which is how violations are counted.
+Weights: $r_a = 10^{-4}$, $r_{\dot\delta} = 0.01$. Solved with IPOPT (max 200 iterations, tol $10^{-4}$; `Solved_To_Acceptable_Level`, acceptable tol $10^{-3}$, also counts as success), warm-started from the shifted previous solution; a failed warm-started solve is retried once from a cold start, and if that also fails the previous plan is replayed. The slacks exist so that a solve never fails because a soft constraint can't be met; the run log records the largest slack of each kind at every step (`slack_term`, `slack_track`, `slack_fric`), which is how violations are counted.
 
 ### Terminal sets: exact definitions (`racing_mpc/sim.py`, lines 180–191)
 
@@ -330,7 +330,7 @@ Flying lap [s] at 3 m visibility, speed-profile terminal set (exit steps in brac
 - At 0 m (tires only) onboard finishes all six tracks (exit steps on Oschersleben and Montreal); the map finishes only IMS; prob finishes two.
 - Speed-profile set: terminal slack above 1e-3 on 0 of 93,470 solves in the 79 finishing runs. LMPC uses its safe-set slack on 88% of LMPC steps.
 - Paired rain placements, synthetic and Oschersleben (5 per level and visibility): the oracle finishes all 20; onboard 18 of 20 (both DNFs at 0 m) and touches the edge on Oschersleben in 4 of 5 placements at each visibility (8 of 10 runs); the map finishes 3 of 5 on the synthetic track at 3 m and none on Oschersleben.
-- Mean solve time 87–109 ms (8 runs in parallel), above the 50 ms control period on this laptop.
+- Mean solve time 87–109 ms per level over the grid runs (8 runs in parallel), above the 50 ms control period on this laptop.
 
 ### Robustness (Dec 9, `scripts/robustness_rerun.ps1` → `results/robustness`, same laptop)
 
@@ -441,7 +441,7 @@ python scripts/run_sweep.py --rain --vis 3 8 1e9 --jobs 4 --track ../f1tenth_rac
 ```
 
 - **Tracks:** Oschersleben (258 m), IMS, Montreal, Spielberg and Zandvoort, all with 1.1 m half-width. Raw centerlines are smoothed with a 1 m Gaussian (`load_f1tenth_csv(smooth=1.0)`), because the raw points produce spurious curvature spikes (radius down to 0.44 m on some tracks).
-- **Rain:** placed automatically over each track's biggest braking zone (`friction.biggest_braking_zone`): μ × 0.5 from 6 m before braking starts to 2 m past the apex. A terrain patch that would overlap the rain is moved, so rain never lands on a wet patch (this changes only Spielberg).
+- **Rain:** placed automatically over each track's biggest braking zone (`friction.biggest_braking_zone`): μ × 0.5 from 6 m before braking starts to 2 m past the apex. Any terrain patch within 2 m of the rain zone is moved (the dirt patch on Montreal and Zandvoort, the wet patch on Spielberg), so rain never overlaps a terrain patch.
 - **Frozen numbers:** the tables below were updated to the frozen rerun (Dec 8–9) and match `results/final` exactly, unlike the synthetic table above, which is a pre-freeze record (some cells differ from the frozen grid, e.g. the speed-profile oracle).
 
 **Oschersleben** (god's-eye OCP 28.83 s):
@@ -550,7 +550,7 @@ With `--vis 0`, every level knows only the friction under its tires and uses its
 
 - **Without preview, the conservative floor is the only belief that survives.** Onboard finishes all six tracks, at most about 0.9 s behind the oracle (and slightly ahead of it on IMS, and on Montreal without a terminal set). On Oschersleben it runs wide a few times (largest lateral error 1.25–1.27 m vs 0.91 m for the oracle).
 - **The dry-map prior crashes on every track** where the rain matters (all but IMS).
-- **Prob fails on four of six tracks at 0 m, although it finished five at 3 m.** Its Gaussian is centred on the dry map and its σ starts small at the car, so just ahead it still believes the road is nearly dry; a 3 m preview covered that gap.  A dry/wet mixture prior in the stages did not fix it (both 0 m trials left the track; see Final results).
+- **Prob fails on four of six tracks at 0 m, although it finished five at 3 m.** Its Gaussian is centred on the dry map and its σ starts small at the car, so just ahead it still believes the road is nearly dry; a 3 m preview covered that gap.  A dry/wet mixture prior in the stages did not fix it (both 0 m trials left the track; see the Controller section).
 - **The terminal set changes little**, as in the tables above.
 
 ## Model mismatch: kinematic vs dynamic NMPC (Dec 6, second machine)

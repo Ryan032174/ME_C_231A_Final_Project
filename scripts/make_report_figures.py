@@ -470,7 +470,7 @@ def robustness_tables(rob, final="results/final"):
         names = {"base": "none", "rain_0.35": "rain $\\mu$ 0.35", "rain_0.30": "rain $\\mu$ 0.30",
                  "bias_1.15": "sensor +15%",
                  "onboard_floor": "onboard: floor beyond sight", "onboard_floor_bias_1.15": "same, sensor +15%",
-                 "prob_mean": "prob: mean in the stages", "delay": "50 ms delay",
+                 "prob_mean": "prob: mixture mean in stages", "delay": "50 ms delay",
                  "delay_comp": "50 ms delay, compensated", "delay2_comp": "100 ms delay, compensated",
                  "delay3_comp": "150 ms delay, compensated"}
         tracks = [t for t in TRACK_ORDER if t in set(d["track"])]
