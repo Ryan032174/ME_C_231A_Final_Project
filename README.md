@@ -263,7 +263,7 @@ It is the minimum lap time of the NMPC's own model and friction margin with full
 
 ### Metrics (`racing_mpc/sim.py` `metrics`, plus columns added by `scripts/run_sweep.py`; columns of `sweep_*.csv`)
 
-All metrics except the lap times are taken over the whole run, standing start included.
+All metrics except the lap times are taken over the whole run, first lap (started at 3 m/s) included.
 
 | Column | Definition |
 |---|---|
@@ -300,7 +300,7 @@ All metrics except the lap times are taken over the whole run, standing start in
    - Don't add a speed cap that duplicates the v ≤ v_max bound. It breaks LICQ and stalls the solver.
 3. **Tire parameters are a modelling choice.** B = 10 and C = 1.25 put the peak slip near 0.3 rad. The F1TENTH Gym cornering stiffness (4.718 /rad) has no saturation.
 4. **Benchmark scope.** Each benchmark uses the same model and margin as its NMPC. It is a reference, not a lower bound: the plant's tires use μ (not $c_\mu\mu$), closed-loop constraints are soft, IPOPT finds a local optimum and its cost includes the input penalties. The dynamic one also respects the slip-angle limit.
-5. **Metrics.** Metrics other than `lap_time` (which is the flying lap) are computed over both laps, including the standing start. Definitions are under "Metrics" above.
+5. **Metrics.** Metrics other than `lap_time` (which is the flying lap) are computed over both laps, including the first lap (started at 3 m/s). Definitions are under "Metrics" above.
 6. **Plant simplifications** (to be listed in the report):
    - static axle loads: no load transfer under braking or cornering;
    - drive and brake force split between the axles by static load (all-wheel style, not rear-wheel drive);
