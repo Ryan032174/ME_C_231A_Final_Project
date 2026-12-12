@@ -93,11 +93,11 @@ In the Gym, μ only scales the linear cornering stiffness, and acceleration is c
 
 ## Controller (what changed after the GSI feedback)
 
-**Cost.** The old cost Σ(−Δs_k + ‖Δu_k‖²_R) maximizes progress over a fixed time horizon. That is only a myopic proxy for minimum time. The NMPC now uses **s as the independent variable** and minimizes the actual time to cover the horizon distance:
+**Cost.** The old cost Σ(−Δs_k + ‖Δu_k‖²_R) maximizes progress over a fixed time horizon. That is only a myopic proxy for minimum time. The NMPC now uses **s as the independent variable** and minimizes the actual time to cover the horizon distance. For the dynamic NMPC used for every reported result (trapezoidal time, acceleration change and steering rate penalised, plus slack penalties; full problem under Exact formulation below):
 
-$$\min \sum_{k=0}^{N-1} \frac{\Delta s\,(1-\kappa_k e_{y,k})}{v_k\cos e_{\psi,k}} + \sum_k \|\Delta u_k\|_R^2$$
+$$\min \sum_{k=0}^{N-1}\left[\frac{\Delta s}{2}\left(\frac{1}{\dot s_k}+\frac{1}{\dot s_{k+1}}\right) + r_a\,(a_k-a_{k-1})^2 + r_{\dot\delta}\,\dot\delta_k^2\right] + \text{slack penalties}$$
 
-(kinematic form; for the default dynamic model see Exact formulation below.)
+The earlier kinematic NMPC (`racing_mpc/nmpc.py`, kept as a baseline and for the mismatch test) uses $\sum_k \Delta s\,(1-\kappa_k e_{y,k})/(v_k\cos e_{\psi,k}) + \sum_k \|\Delta u_k\|_R^2$.
 
 This follows the style of Kloeser et al. 2020. MPCC (contouring control) is the other standard option.
 
@@ -136,7 +136,7 @@ At an unseen point with mapped friction m, the two Gaussian means are m and 0.5m
 **Why the mixture is not in the stage friction, and what that means for `prob`.** In the dynamic NMPC the stage friction is not only a constraint: it also sets the tire curve (cornering stiffness ∝ μ). Because the wet probability (0.20) exceeds ε = 5%, the mixture's 5% quantile always falls in the wet mode, about 0.49 on dry asphalt right past the frontier. Fed to the stages (`mixture_in_stage=True`, `--mixture-in-stage`), it lowers the modelled tire stiffness rather than adding margin: at 0 m visibility the car left the track on the first corner in both trials (22 exit steps, DNF), while at 3 m it finished 0.78 s slower than the Gaussian (10.62 vs 9.84 s, mean of 2 trials). The default therefore keeps the Gaussian in the stages and uses the mixture only for the terminal braking friction.
 
 Two consequences:
-- **The mixture changes nothing in our runs.** The braking window starts at the horizon end, 15 m ahead. For visibility below about 13 m every window point is more than 1.5 m past sight, where the mixture quantile sits at the 0.4 floor; at full visibility nothing is unseen. So `prob` gives the same laps as the old Gaussian (checked at 0 m and 3 m, 2 trials each), and its braking friction equals onboard's floor.
+- **The mixture barely matters.** The braking window starts at the horizon end, 15 m ahead. For visibility below about 13 m every window point is more than 1.5 m past sight, where the mixture quantile sits at the 0.4 floor; at full visibility nothing is unseen. So below 13 m `prob` gives the same laps as the old Gaussian (checked at 0 m and 3 m, 2 trials each), and its braking friction equals onboard's floor. Where the mixture is active (overnight run, 15 and 20 m, synthetic and Oschersleben, 5 placements each), it changed the mean lap by at most 0.16 s (synthetic 20 m: 10.11 vs 9.95 s; Oschersleben 15 m: 29.91 vs 30.05 s, 20 m: 30.03 vs 30.15 s) and no finish; at 15 m on the synthetic track `prob` failed every placement with and without it (21 exit steps each).
 - **The default Gaussian has the same weakness, further out.** Its stage friction drops from about 0.97 at the frontier to the 0.4 floor about 2–4 m past it, so over most of the unseen horizon `prob` also feeds a low μ into the tire model. That is a likely contributor to `prob`'s exits and DNFs at short visibility (not isolated). A cleaner design would give the stages a best estimate (e.g. the map mean) and keep low quantiles for μ_b only; that changes `prob`'s results, so it is left for after the report.
 
 ### Paired rain experiment
@@ -311,7 +311,7 @@ All metrics except the lap times are taken over the whole run, first lap (starte
    - B and C are chosen by hand, not fitted to data.
    The plant is not yet validated against F1TENTH Gym in the linear tire range (friction-limit unit tests: `tests/test_plant_limits.py`).
 
-## Final results (frozen code, Dec 8–9, one laptop; the 12 delay-compensated runs redone Dec 11 on the second machine)
+## Final results (frozen code, Dec 8–9, plus the overnight run of Dec 11–12; one laptop)
 
 Produced by `scripts/final_rerun.ps1` into `results/final` (not committed; ~4 MB without the run files). `scripts/make_report_figures.py` turns them into `results/final/tables/*.tex` and `figures/*.png`; the report includes the copies committed under `report/figures` and `report/tables`. Below this section, the synthetic-track and LMPC tables of Nov 27 are pre-freeze records; the real-track and 0 m tables were updated to the frozen rerun (each section says which).
 
@@ -329,14 +329,39 @@ Flying lap [s] at 3 m visibility, speed-profile terminal set (exit steps in brac
 - The map does not finish four of six tracks at 3 m with or without the speed-profile set; stop-within-sight gets it round every track at 1.5–1.7× the god's-eye lap.
 - At 0 m (tires only) onboard finishes all six tracks (exit steps on Oschersleben and Montreal); the map finishes only IMS; prob finishes two.
 - Speed-profile set: terminal slack above 1e-3 on 0 of 93,470 solves in the 79 finishing runs. LMPC uses its safe-set slack on 88% of LMPC steps.
-- Paired rain placements, synthetic and Oschersleben (5 per level and visibility): the oracle finishes all 20; onboard 18 of 20 (both DNFs at 0 m) and touches the edge on Oschersleben in 4 of 5 placements at each visibility (8 of 10 runs); the map finishes 3 of 5 on the synthetic track at 3 m and none on Oschersleben.
+- Paired rain placements: see the overnight run below (10 per track, level and visibility, on all six tracks).
 - Mean solve time 87–109 ms per level over the grid runs (8 runs in parallel), above the 50 ms control period on this laptop.
+
+### Overnight run (Dec 11–12, all six tracks, `results/overnight`, same laptop)
+
+Run from `ryan/final-2` at 1b77a57 after checking that the laptop reproduces a saved Monte Carlo run exactly; 948 runs, 6.3 h at 8 jobs. The first five Monte Carlo placements of every track reproduce the earlier runs exactly (240 of 240 rows: lap, exits, rain). `scripts/make_report_figures.py --overnight results/overnight` builds the report's Fig. 3 (`visibility.png`), Table 3 (`mc_all_tracks.tex`) and Table 4 (`robustness.tex`) from it. The steps, each one command per track (`--track ../f1tenth_racetracks/<T>/<T>_centerline.csv`, none for the synthetic track):
+
+```bash
+python scripts/run_mismatch.py --cases nominal delay delay_comp delay2_comp --out results/overnight/delay      # all six tracks
+python scripts/run_stress.py --cases delay3_comp --out results/overnight/delay3                                # synthetic, Oschersleben
+python scripts/run_mismatch.py --cases nominal tire_soft tire_stiff mass delay kin_model --out results/overnight/mismatch   # 4 real tracks
+python scripts/run_sensitivity.py --out results/overnight/sensitivity                                          # 4 real tracks
+python scripts/run_stress.py --out results/overnight/stress                                                    # 4 real tracks
+python scripts/run_sweep.py --rain --vis 1 2 5 15 --levels oracle map onboard prob --terminals profile --tag _vis --out results/overnight/vis   # all six
+python scripts/run_rain_mc.py --trials 5 --seed 231 --vis 15 --levels prob gaussian --out results/overnight/mixture/mc_<T>_vis15   # and --vis 20; synthetic, Oschersleben
+python scripts/run_rain_mc.py --trials 10 --seed 231 --vis 3 --levels oracle map onboard prob --out results/overnight/mc10/mc_<T>_vis3   # and --vis 0; all six
+```
+
+- **Paired rain placements** (10 per track and level, 0 and 3 m, 480 runs): oracle 120/120 finished without exits (its 0 m and 3 m runs are identical, so 60 distinct runs); onboard 113/120 (exits in 21, 14 on Oschersleben); prob 86/120; map 56/120 (20 on IMS). The oracle's lap varies across placements by 0.35 s (synthetic), 0.84 s (Oschersleben) and up to 1.85 s (Zandvoort). Paired onboard minus oracle: at 3 m −0.42 to +0.50 s except Oschersleben (−0.60 to +1.74 s); at 0 m up to 1.07 s (Oschersleben 2.12 s).
+- **Visibility sweep** (grid runs at 1, 2, 5, 15 m added to 0, 3, 8 m and full; nominal rain, speed-profile set): the oracle's laps are identical at every visibility. Onboard finishes all six tracks at every visibility, with exits only at 0 m (Oschersleben, Montreal) and 1–2 m (Oschersleben). The map finishes 1, 2, 2, 2, 2, 4, 5, 6 tracks at 0, 1, 2, 3, 5, 8, 15 m and full (it fails Zandvoort at 15 m). Prob finishes 2, 5, 4, 5, 5, 5, 5, 6, cleanly 0, 1, 1, 3, 4, 4, 4, 5.
+- **Delay, redone on this laptop**: 50 ms uncompensated → DNF on all six tracks for oracle and onboard. Compensated, both finish every track at 50, 100 and 150 ms. Against the undelayed laps: oracle −0.22 to +0.24 s (50 ms), −0.21 to +0.13 s (100 ms), −0.25 to +1.30 s (150 ms, Zandvoort +1.30), never with exits; onboard −0.17 to +0.42 s up to 100 ms, −0.28 to +0.82 s at 150 ms, with exits on Montreal at 50 ms (34 steps), Oschersleben at 100 ms (14) and both at 150 ms (Oschersleben 10, Montreal 26).
+- **Model mismatch** (six tracks): softer tires and +10 % mass change the lap by at most 0.45 s (one onboard run with 4 exit steps, mass on Oschersleben); stiffer tires by at most 0.85 s except on Montreal (oracle +2.65 s with 20 exit steps, onboard +1.84 s with 16). The kinematic NMPC finishes 4 (oracle) / 3 (onboard) of six tracks, always with exits and 2.0–8.5 s slower; it does not finish IMS or Oschersleben with either level.
+- **Sensitivity** (six tracks, 9 settings × 4 levels): oracle and onboard each finish 53 of 54 (the two synthetic failures above), with exits in 5 and 6 runs; the map finishes 14 of 54 and never Oschersleben; prob 42 of 54. c_mu = 1 is faster in 11 of 12 oracle/onboard runs (by up to 0.79 s; Montreal onboard 0.15 s slower), never with exits.
+- **Stress** (six tracks): rain 0.35 → oracle and onboard both fail Montreal (5/6 each); rain 0.30 → oracle 6/6 (3 with exits), onboard 5/6 (fails Oschersleben); sensor +15 % → onboard fails the synthetic track and has exits on Oschersleben, Montreal and Spielberg; sensor +30 % → oracle finishes 2/6, onboard 0/6. Onboard planning beyond sight at its floor: 6/6 without exits, unbiased and biased; cost against the default unbiased lap 0.05–2.31 s (unbiased; IMS 0.05, synthetic 0.63, Montreal 0.70, Oschersleben 1.60, Spielberg 1.94, Zandvoort 2.31) and 0.08–1.57 s (biased). Prob with the mixture mean in the stages: 2/6.
+- **Solve time** over every logged run (final, robustness, overnight): per-run means 22–685 ms, worst single solve 5.6 s (Spielberg stress). Not real-time at 50 ms.
 
 ### Robustness (Dec 9, `scripts/robustness_rerun.ps1` → `results/robustness`, same laptop)
 
+Two-track record (paired placements: five per track). Where it overlaps the overnight run above (six tracks, ten placements, delay on this laptop), the overnight numbers are the ones the report uses.
+
 - **Paired rain placements on all six tracks** (5 per level, 0 and 3 m, 240 runs incl. the final rerun's): oracle 60/60 finished without exits (its 0 m and 3 m runs are identical, so 30 distinct runs); onboard 58/60 (exits in 10, 8 on Oschersleben); prob 43/60; map 21/60, ten of them on IMS (small rain zone).
 - **Sensitivity** (`scripts/run_sensitivity.py`; one setting at a time on synthetic and Oschersleben at 3 m): the map never finishes Oschersleben; oracle and onboard finish 34 of 36. A 10 or 20 m horizon instead of 15 m gives exits (up to 46 steps); failures: oracle at c_mu = 0.90 and onboard with a 20 m horizon (synthetic). c_mu = 1 made oracle and onboard 0.15–0.76 s faster without exits.
-- **Delay** (compensated runs redone Dec 11 on the second, Linux machine; compare them with that machine's undelayed laps: synthetic oracle 9.71, onboard 9.64; Oschersleben oracle 29.56, onboard 29.80 s): 50 ms uncompensated → all DNF. With `SimConfig.delay_comp` (the state is predicted through the queued commands with the plant's own equations and the NMPC's parameters) both levels finish at 50, 100 and 150 ms: against those laps the oracle is 0.05–0.14 s faster on the synthetic track and 0.14 s faster to 0.02 s slower on Oschersleben, without exits; onboard is up to 0.35 s slower on the synthetic track and 0.18–0.41 s faster on Oschersleben (29.62, 29.47, 29.39 s at 50/100/150 ms vs 29.80 s), without exits except at 150 ms on Oschersleben (14 exit steps). At 150 ms the oracle on Oschersleben used the terminal slack (1.19) with no failed solve.
+- **Delay** (superseded by the overnight run above, which redid every delay case on the report laptop; kept as a record: compensated runs redone Dec 11 on the second, Linux machine; compare them with that machine's undelayed laps: synthetic oracle 9.71, onboard 9.64; Oschersleben oracle 29.56, onboard 29.80 s): 50 ms uncompensated → all DNF. With `SimConfig.delay_comp` (the state is predicted through the queued commands with the plant's own equations and the NMPC's parameters) both levels finish at 50, 100 and 150 ms: against those laps the oracle is 0.05–0.14 s faster on the synthetic track and 0.14 s faster to 0.02 s slower on Oschersleben, without exits; onboard is up to 0.35 s slower on the synthetic track and 0.18–0.41 s faster on Oschersleben (29.62, 29.47, 29.39 s at 50/100/150 ms vs 29.80 s), without exits except at 150 ms on Oschersleben (14 exit steps). At 150 ms the oracle on Oschersleben used the terminal slack (1.19) with no failed solve.
 - **Delay-compensation fix (Dec 11)**: the first version evaluated the friction beliefs from the predicted position, which moved the visibility limit forward by v·delay (up to about 1.5 m at 150 ms) and gave the controller friction it had not yet measured. The beliefs now use the measured position, unwrapped onto the same lap as the predicted one (`sim.car_position`; without that, for a few steps per lap after the prediction crossed the start line every node looked seen; regression test in `tests/test_mismatch.py`). No other result uses delay compensation. The 12 compensated runs were redone into a separate folder and their rows replaced in the robustness CSVs, because the scripts refuse to overwrite an existing CSV and `--force` would replace it with only the rerun rows:
 
   ```bash
@@ -347,7 +372,7 @@ Flying lap [s] at 3 m visibility, speed-profile terminal set (exit steps in brac
   ```
 - **Stress** (`scripts/run_stress.py`): rain 0.35 → oracle and onboard finish (exits on Oschersleben); rain 0.30 → onboard DNF on Oschersleben. Sensor overstating in-sight friction by 15% → onboard DNF (synthetic) / 29 exit steps (Oschersleben); onboard planning beyond sight at its floor (`onboard_stage="floor"`) → no exits with that error; nominal cost +0.6 / +1.6 s per lap (without the bias), and 0.3 / 0.7 s above the unbiased lap under the bias. prob with the mixture mean in the stages (`stage_mode="mean"`) is not better (10.29 s with 7 exits; DNF on Oschersleben). Two further cases are not in the report table: `prob_mean_vis0` (the mixture mean in the stages at 0 m) does not finish either track, and `rain_0.30_fast_oracle` (oracle broadcasting every 50 ms) gives the same laps as the 1 s broadcast (10.47 s and 31.01 s), because on flying laps the rain is static.
 - **Fix found by the stress tests**: every level clipped its friction at the 0.4 floor, hiding rain below 0.4 even from the oracle. Only prob's quantile and onboard's braking friction (also within sight) are clipped now; over every friction field of the final runs (46,080 comparisons, a one-off check not kept in the repository) the beliefs are unchanged.
-- **Solve time**: per-run means on the report laptop ranged from 22 to 451 ms (kinematic mismatch runs 22–28 ms; the 20 m-horizon sensitivity runs up to 451 ms; grid runs 36–188 ms, 87–109 ms per level with 8 runs in parallel; one-at-a-time timing runs 206–247 ms), with worst single solves up to 2.6 s; the Dec 11 compensated runs on the second machine averaged 58–74 ms. Mostly above the 50 ms period: not real-time.
+- **Solve time** (Dec 9; see the overnight run for all runs): per-run means on the report laptop ranged from 22 to 451 ms (kinematic mismatch runs 22–28 ms; the 20 m-horizon sensitivity runs up to 451 ms; grid runs 36–188 ms, 87–109 ms per level with 8 runs in parallel; one-at-a-time timing runs 206–247 ms), with worst single solves up to 2.6 s; the Dec 11 compensated runs on the second machine averaged 58–74 ms. Mostly above the 50 ms period: not real-time.
 
 ### Reproducibility on a second machine (Dec 9)
 
@@ -358,7 +383,7 @@ The 3 m speed-profile runs of the synthetic track and Oschersleben were rerun on
 | synthetic | 9.98 / 9.71 | 10.30 (15) / 10.34 (15) | 9.65 / 9.64 | 10.03 / 10.01 |
 | Oschersleben | 29.35 / 29.56 | DNF / DNF | 29.66 / 29.80 | DNF / 31.53 (16) |
 
-Outcomes match for oracle, map and onboard; lap times differ by up to 0.27 s (IPOPT and floating-point differences change the iterates, and closed-loop runs amplify them). Prob on Oschersleben is the one outcome that flips (DNF vs finishing with exits), consistent with it being marginal there. All report numbers come from the report laptop except the 12 delay-compensated runs (Dec 11), which ran on this second machine.
+Outcomes match for oracle, map and onboard; lap times differ by up to 0.27 s (IPOPT and floating-point differences change the iterates, and closed-loop runs amplify them). Prob on Oschersleben is the one outcome that flips (DNF vs finishing with exits), consistent with it being marginal there. All report numbers come from the report laptop; the Dec 11 delay-compensated runs on this second machine were replaced by the overnight laptop runs.
 
 ## First results (pre-freeze; kinematic model, `baseline` scenario, rain on, `mu_scale = 0.75`)
 
@@ -578,13 +603,13 @@ Moved here from the report for space. Flying lap [s], track-exit steps in bracke
 | kinematic NMPC | oracle | 12.02 (19) | DNF |
 | | onboard | 12.01 (11) | DNF |
 
-Tire and mass errors change the lap by at most 0.45 s, with exits in one case. With delay compensation (`SimConfig.delay_comp`), every car finishes up to 150 ms, without exits except onboard at 150 ms on Oschersleben (see Robustness above).
+On these two tracks tire and mass errors change the lap by at most 0.45 s, with exits in one case; over all six tracks see the overnight run above (stiffer tires on Montreal cost up to 2.65 s with exits). With delay compensation (`SimConfig.delay_comp`) every car finishes every track up to 150 ms; onboard has exits on Montreal and Oschersleben (overnight run above).
 
 ## Open problems (next steps)
 
 1. **LMPC.** Rain is handled since the steering fix, and the dry pace is mostly back (9.32 s vs the 9.24 s benchmark in the frozen rerun). Still open: LMPC on the real tracks.
-2. **Prob level.** Done Dec 9: paired rain runs on all six tracks (`results/final/mc_*`, `results/robustness/mc_*`).
+2. **Prob level.** Done: paired rain runs on all six tracks, 10 placements each (`results/overnight/mc10`).
 3. **Show the terminal set's value differently.** After the steering fix the oracle finishes without it, and it does not keep the map level on track. Candidates: harsher scenarios (rain beyond sight on a fast corner), a terminal set built from the onboard floor for every level, or the feasibility argument itself.
-4. **Error bars.** Done Dec 9: the oracle's lap varies by 0.1–1.2 s across rain placements depending on the track; gaps below that are not claimed as effects.
+4. **Error bars.** Done: the oracle's lap varies by 0.1–1.9 s across 10 rain placements depending on the track; gaps below that are not claimed as effects.
 5. **Done Dec 8–9: freeze the controller and rerun every grid once** before the report, on one machine, with `--save-runs` so every configuration can be replayed. Every solver or penalty fix so far has shifted the numbers.
 6. **Plant validation.** `scripts/validate_plant.py` checks braking and a trimmed corner against analytical values. Still open: a comparison with F1TENTH Gym in the linear tire range (friction-limit tests: `tests/test_plant_limits.py`) (Known issues 6).

@@ -8,7 +8,7 @@ State  x = [e_y, e_psi, vx, vy, r, delta]   (e_psi = body heading error)
 Input  u = [a, delta_rate]
 Integration in s: implicit trapezoidal rule (A-stable; the tire modes are stiff in s at low speed).
 
-    min  sum_k ds / sdot_k + sum_k ||Delta u_k||^2_R  (+ slack penalties)
+    min  sum_k ds/2 (1/sdot_k + 1/sdot_{k+1}) + r_a (a_k - a_{k-1})^2 + r_ddelta delta_rate_k^2  (+ slack penalties)
     s.t. dynamics, track bounds,
          per-axle friction:  (a / (c_mu mu_k g))^2 <= 0.98  (longitudinal share of the L2 circle; the lateral
                              share is built into the tire law Fy = mu Fz sqrt(1-(a/mu g)^2) sin(C atan(B alpha)))
