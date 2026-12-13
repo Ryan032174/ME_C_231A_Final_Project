@@ -589,7 +589,7 @@ def robustness_summary(final, rob, ov):
               "Robustness on all six tracks, 3~m visibility with rain, speed-profile set: tracks finished, in brackets "
               "those finished with a track exit. Rain below 0.4 is below the braking floor; the sensor rows overstate "
               "the friction measured within sight; tire rows change the plant's Pacejka stiffness $B$; the kinematic "
-              "NMPC plans with 75\\% of the believed friction; delays are whole 50~ms control periods.",
+              "NMPC plans with 75\\% of the believed friction; delays are whole 50~ms control periods; --: not run.",
               "tab:robust", wide=False)
     print(tables)
 
@@ -598,7 +598,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--results", default="results/final")
     ap.add_argument("--robustness", default="results/robustness", help="output of scripts/robustness_rerun.ps1")
-    ap.add_argument("--overnight", default="results/overnight", help="output of overnight.ps1 (six-track robustness, "
+    ap.add_argument("--overnight", default="results/overnight", help="output of the overnight run (README, 'Overnight run'; six-track robustness, "
                     "10 Monte Carlo placements, visibility sweep)")
     ap.add_argument("--copy-to", default=None, metavar="DIR",
                     help="also copy the files the report includes into DIR/figures and DIR/tables (e.g. report)")
